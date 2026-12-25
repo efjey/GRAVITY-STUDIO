@@ -395,6 +395,10 @@ def publish(id):
     if not it.get('title'): raise ValueError('نام محصول لازم است.')
     if it.get('wp_site') and it['wp_site'] != s.get('wp_url'):
         raise ValueError('این محصول به سایت دیگری متصل است. برای سایت جدید تصویر را دوباره وارد کنید.')
+    if it.get('product_id'):
+        existing = wp(s,'GET',f'wc/v3/products/{it["product_id"]}').json()
+        if existing.get('status') != 'draft':
+            raise ValueError('محصول در وردپرس دیگر پیش‌نویس نیست. وضعیت آن را در وردپرس بررسی کنید.')
     for field in s.get('wp_schema', []):
         key = field['key']
         if it.get('task_fields') and 'extra:'+key not in it['task_fields']:

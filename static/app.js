@@ -115,6 +115,7 @@ $('#fullBatch').onclick=()=>{
 };
 function openEditor(id){
  editing=id;const it=state.items.find(i=>i.id===id);if(!it)return;
+ $('#editPublishStatus').textContent='';$('#editPublishStatus').className='check-detail';
  const f=$('#editForm');for(const el of f.elements){if(!el.name)continue;let v=it[el.name];if(el.name==='extra')v=JSON.stringify(v||{},null,2);else if(Array.isArray(v))v=v.join(', ');el.value=v??'';}
  showVisual();renderEditorFields(it);renderEditorCategories(it);
  $('#editImage').src=appUrl('/files/'+(it.webp||it.original))+'?t='+Date.now();$('#editor').showModal();
@@ -159,6 +160,25 @@ $('#editForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  const data=editorValues();
  await api('/api/items/'+editing+'/edit',data);$('#editor').close();await reload();toast('تغییرات ذخیره شد.');
 });};
+$('#editPublish').onclick=()=>{
+ if(!$('#editForm').reportValidity())return;
+ if(!confirm('تغییرات ذخیره و محصول به‌صورت پیش‌نویس واقعی به وردپرس ارسال شود؟'))return;
+ run(async()=>{
+  const button=$('#editPublish'),label=button.textContent;
+  button.disabled=true;button.textContent='در حال ارسال…';
+  const status=$('#editPublishStatus');status.className='check-detail';status.textContent='در حال ذخیره و ارسال پیش‌نویس…';
+  try{
+   const data=editorValues();
+   await api('/api/items/'+editing+'/edit',data);
+   const result=await api('/api/items/'+editing+'/publish',{});
+   $('#editor').close();await reload();view('queue');
+   toast('پیش‌نویس وردپرس ثبت شد. شناسه: '+result.product_id);
+  }catch(e){
+   status.className='check-detail error';status.textContent='ارسال انجام نشد. '+e.message;
+   throw e;
+  }finally{button.disabled=false;button.textContent=label;}
+ });
+};
 for(const [button,action] of [['#editGenerate','generate'],['#editRender','render']])$(button).onclick=()=>run(async()=>{
  if(action==='generate'&&!confirm('محتوای فعلی این محصول با خروجی جدید جایگزین شود؟'))return;
  if(action==='render')await api('/api/items/'+editing+'/edit',editorValues());

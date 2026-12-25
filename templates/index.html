@@ -192,7 +192,8 @@
       <div class="editor-box"><div class="box-title">دسته‌های محصول</div><div id="editCategories" class="category-options"></div><label class="title-label">شناسه دسته‌ها<input name="categories" dir="ltr" placeholder="12, 34"></label></div>
       <div class="editor-box"><div class="box-title">برچسب‌ها</div><label class="title-label">با ویرگول جدا کنید<input name="tags"></label></div>
     </aside>
-  </div><div class="dialog-actions"><button type="submit" class="primary">ذخیره تغییرات</button><button type="button" class="secondary" id="editGenerate">تولید با هوش مصنوعی</button></div>
+  </div><div class="dialog-actions"><button type="button" class="primary" id="editPublish">ارسال به وردپرس به‌عنوان پیش‌نویس</button><button type="submit" class="secondary">ذخیره تغییرات</button><button type="button" class="secondary" id="editGenerate">تولید با هوش مصنوعی</button></div>
+  <div id="editPublishStatus" class="check-detail" role="status"></div>
 </form></dialog>
 <div id="toast" role="status"></div>
 <script>window.GRAVITY_BASE = {{ request.script_root|tojson }};</script>
