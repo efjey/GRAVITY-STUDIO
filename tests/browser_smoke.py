@@ -1,0 +1,64 @@
+"""Optional UI smoke test. Requires Playwright and a local Chrome executable."""
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+from tests.support import temporary_workspace
+from tests.test_app import image_bytes
+
+def main():
+    browser_path = os.environ.get('CHROME_PATH', r'C:\Program Files\Google\Chrome\Application\chrome.exe')
+    with temporary_workspace() as workspace, sync_playwright() as p:
+        app = workspace.app
+        browser = p.chromium.launch(executable_path=browser_path)
+        page = browser.new_page(viewport={'width': 1440, 'height': 900})
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        def dispatch(route):
+            req = route.request
+            url = urlparse(req.url)
+            path = url.path + ('?' + url.query if url.query else '')
+            with app.test_client() as client:
+                response = client.open(path, method=req.method, data=req.post_data_buffer,
+                    content_type=req.headers.get('content-type'))
+                route.fulfill(status=response.status_code, body=response.data,
+                    content_type=response.content_type)
+        page.route('http://gravity.local/**', dispatch)
+        page.goto('http://gravity.local/')
+        page.wait_for_function("document.querySelector('#navCount').textContent !== '۰' || document.querySelector('#toast').className === ''")
+        page.screenshot(path='dashboard.png', full_page=True)
+        for view in ['queue', 'tasks', 'fields', 'files', 'connections', 'diagnostics', 'settings', 'home']:
+            page.locator('[data-view="'+view+'"]').click()
+            assert page.locator('#'+view).is_visible(), view
+        page.locator('[data-view="diagnostics"]').click()
+        page.locator('[data-stage="local"]').click()
+        page.wait_for_function("document.querySelector('[data-stage=local]').parentElement.querySelector('.check-badge').classList.contains('pass')")
+        page.locator('#fileInput').set_input_files({'name':'sample.png','mimeType':'image/png','buffer':image_bytes()})
+        page.locator('.edit').first.click()
+        assert page.locator('#editor').is_visible()
+        page.locator('#editForm [name=title]').fill('محصول آزمایشی')
+        page.locator('#editRender').click()
+        page.wait_for_function("document.querySelector('#editImage').src.includes('.webp')")
+        page.locator('#editForm button[type=submit]').click()
+        assert page.locator('#queueList').get_by_text('محصول آزمایشی').is_visible()
+        page.locator('.pick').first.check()
+        page.locator('#createTaskFromQueue').click()
+        page.locator('#taskForm [name=name]').fill('تسک آزمایشی')
+        page.locator('#taskForm [name=output_dir]').fill(str(workspace.FILES.parent/'exports'))
+        page.locator('#taskForm [name=download_template]').fill('https://example.com/{stem}.zip')
+        for field in page.locator('.task-field').all():
+            field.uncheck()
+        page.locator('.task-field[value=download_url]').check()
+        page.locator('#taskForm button[type=submit]').click()
+        page.locator('.task-run').wait_for()
+        page.on('dialog', lambda dialog: dialog.accept())
+        page.locator('.task-run').click()
+        page.locator('.task-result').wait_for()
+        page.locator('.task-result').first.click()
+        assert 'دانلود' in page.locator('#taskJson').text_content()
+        assert not errors, errors
+        browser.close()
+        print('Browser smoke test passed.')
+
+if __name__ == '__main__':
+    main()

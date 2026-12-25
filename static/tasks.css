@@ -1,0 +1,10 @@
+.task-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px;margin-top:8px}
+.task-fields .check{flex-direction:row;align-items:center;font-size:12px;background:#f6f2fd;border-radius:8px;padding:5px 8px}
+.task-card{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.task-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.task-path{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere;margin:9px 0}
+.task-results{display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow:auto}
+.task-results button{font-size:11px;padding:5px 8px}
+#taskDialog{width:min(720px,94vw)}
+#taskJson{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f3fc;border-radius:12px;padding:14px;max-height:55vh;overflow:auto}
+#taskFolder{overflow-wrap:anywhere;color:var(--muted)}

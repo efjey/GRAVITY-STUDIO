@@ -1,0 +1,12 @@
+.check-row{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.check-row:last-child{border-bottom:0}
+.check-info{flex:1;min-width:0}
+.check-info strong,.check-info small{display:block}
+.check-info small,.check-detail{color:var(--muted);font-size:12px;line-height:1.8}
+.check-info small{margin-top:3px}
+.check-detail{margin-top:7px;overflow-wrap:anywhere}
+.check-badge{border-radius:20px;padding:5px 9px;background:#f1eef7;color:#756b88;font-size:11px;white-space:nowrap}
+.check-badge.pass,.check-detail.pass{background:#e5f7ed;color:#267348}
+.check-badge.warn{background:#fff0d9;color:#895314}
+.check-badge.error,.check-detail.error{background:#fce8ec;color:#9b3047}
+.check-badge.running{background:#eee5ff;color:#6941c6}

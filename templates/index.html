@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gravity Studio | کارگاه محصولات</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='diagnostics.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tasks.css') }}">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brandmark"><svg viewBox="0 0 48 48" fill="none"><path d="M37 15a16 16 0 1 0 2 15H25v-8h16" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="24" cy="24" rx="22" ry="7" transform="rotate(-35 24 24)" stroke="#ffb16b" stroke-width="2.5"/></svg></div>
+      <div dir="ltr"><strong>Gravity Studio</strong><small>PRODUCT WORKSPACE</small></div>
+    </div>
+    <div class="side-label">فضای کاری</div>
+    <nav id="nav">
+      <button class="nav active" data-view="home"><span class="ico" data-icon="grid"></span>داشبورد</button>
+      <button class="nav" data-view="queue"><span class="ico" data-icon="layers"></span>صف محصولات <b id="navCount">۰</b></button>
+      <button class="nav" data-view="tasks"><span class="ico" data-icon="package"></span>تسک‌های محلی</button>
+      <button class="nav" data-view="fields"><span class="ico" data-icon="sliders"></span>فیلدهای ووکامرس</button>
+      <button class="nav" data-view="files"><span class="ico" data-icon="folder"></span>مرورگر هاست</button>
+      <div class="side-label second">پیکربندی</div>
+      <button class="nav" data-view="connections"><span class="ico" data-icon="plug"></span>اتصال‌ها</button>
+      <button class="nav" data-view="diagnostics"><span class="ico" data-icon="refresh"></span>تست اتصال‌ها</button>
+      <button class="nav" data-view="settings"><span class="ico" data-icon="settings"></span>تنظیمات پردازش</button>
+    </nav>
+    <div class="side-bottom"><div class="side-status"><span class="status-orb"></span><div><strong>فضای کاری محلی</strong><small>Gravity Studio · v1.0</small></div></div></div>
+  </aside>
+  <main>
+    <header class="topbar"><div class="crumb"><span class="ico" data-icon="grid"></span><span>فضای کاری</span><span class="chev">‹</span><strong id="crumb">داشبورد</strong></div><div class="local-pill"><i></i> فضای کاری</div></header>
+    <div class="content">
+      <section class="view" id="home">
+        <div class="hero">
+          <div class="hero-copy"><div class="eyebrow"><span class="spark">✦</span> استودیوی تولید محتوا</div>
+            <h1>کارگاه انتشار محصول</h1>
+            <p>از تصویر خام تا محصول آماده انتشار، همه مراحل را در یک فضای کاری مدیریت کنید.</p>
+            <button class="hero-button" data-upload><span class="ico" data-icon="plus"></span>افزودن تصاویر</button>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <svg viewBox="0 0 430 260" fill="none">
+              <defs>
+                <linearGradient id="card" x1="120" y1="30" x2="300" y2="230" gradientUnits="userSpaceOnUse"><stop stop-color="#f6dbff"/><stop offset="1" stop-color="#ae91f5"/></linearGradient>
+                <linearGradient id="scene" x1="130" y1="60" x2="270" y2="175" gradientUnits="userSpaceOnUse"><stop stop-color="#553b9c"/><stop offset=".55" stop-color="#a56be4"/><stop offset="1" stop-color="#ff995f"/></linearGradient>
+                <linearGradient id="orbit" x1="10" y1="170" x2="420" y2="70" gradientUnits="userSpaceOnUse"><stop stop-color="#ff9b59"/><stop offset="1" stop-color="#e4a5ff"/></linearGradient>
+              </defs>
+              <ellipse cx="215" cy="137" rx="201" ry="61" transform="rotate(-17 215 137)" stroke="url(#orbit)" stroke-opacity=".5" stroke-width="1.5"/>
+              <ellipse cx="214" cy="137" rx="174" ry="84" transform="rotate(-28 214 137)" stroke="#c69dff" stroke-opacity=".25"/>
+              <g transform="rotate(-13 215 125)"><rect x="123" y="33" width="166" height="186" rx="15" fill="#62429a" stroke="#ad82ee" stroke-width="2"/></g>
+              <g transform="rotate(8 215 125)"><rect x="136" y="31" width="166" height="186" rx="15" fill="url(#card)"/>
+                <rect x="148" y="43" width="142" height="112" rx="9" fill="url(#scene)"/>
+                <circle cx="257" cy="70" r="13" fill="#ffca91"/>
+                <path d="M148 137l39-48 38 40 20-26 45 45v7H148z" fill="#503586"/>
+                <path d="M148 147l54-42 45 45 43-21v26H148z" fill="#7651bb"/>
+                <rect x="149" y="169" width="89" height="7" rx="3.5" fill="#6848a1"/>
+                <rect x="149" y="184" width="121" height="5" rx="2.5" fill="#9879cd"/>
+                <rect x="149" y="196" width="64" height="5" rx="2.5" fill="#9879cd"/>
+              </g>
+              <ellipse cx="215" cy="137" rx="201" ry="61" transform="rotate(-17 215 137)" stroke="url(#orbit)" stroke-width="1.5" stroke-dasharray="290 1000" stroke-dashoffset="-220"/>
+              <circle cx="64" cy="173" r="5" fill="#ffab70"/><circle cx="364" cy="68" r="4" fill="#f3b4ff"/>
+              <path d="M89 51v14m-7-7h14M338 191v12m-6-6h12" stroke="#ffc28e" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </div>
+        </div>
+        <div class="section-head"><div><span class="overline">شروع کار</span><h2>ورود تصاویر</h2></div><span class="subtle">پردازش گروهی</span></div>
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="انتخاب تصاویر">
+          <div class="upload-icon"><span class="ico" data-icon="upload"></span></div>
+          <strong>تصاویر را اینجا رها کنید</strong>
+          <p>یا از رایانه خود انتخاب کنید</p>
+          <button class="primary" data-upload><span class="ico" data-icon="folder"></span>انتخاب تصاویر</button>
+          <small>JPG · PNG · WEBP · TIFF</small>
+        </div>
+        <div class="section-head flow-head"><div><span class="overline">مسیر پردازش</span><h2>از تصویر تا پیش‌نویس</h2></div></div>
+        <div class="flow">
+          <div class="flow-card"><div class="flow-icon lilac"><span class="ico" data-icon="spark"></span></div><div><small>مرحله ۰۱</small><strong>محتوای هوشمند</strong><p>عنوان، توضیحات و سئو</p></div></div>
+          <div class="flow-card"><div class="flow-icon peach"><span class="ico" data-icon="image"></span></div><div><small>مرحله ۰۲</small><strong>آماده‌سازی تصویر</strong><p>WebP و واترمارک</p></div></div>
+          <div class="flow-card"><div class="flow-icon mint"><span class="ico" data-icon="package"></span></div><div><small>مرحله ۰۳</small><strong>انتقال و پیش‌نویس</strong><p>هاست و ووکامرس</p></div></div>
+        </div>
+        <div class="connection-strip"><div><strong>وضعیت اتصال‌ها</strong><small>پیکربندی فضای کاری</small></div>
+          <div class="connection-chips" id="connectionChips"></div><button class="secondary" id="openConnections">تنظیم اتصال‌ها</button>
+        </div>
+      </section>
+      <section class="view hidden" id="queue">
+        <div class="page-head"><div><span class="overline">مدیریت دسته‌ای</span><h1>صف محصولات</h1><p>محتوا را بازبینی کنید و محصولات را به پیش‌نویس ووکامرس بفرستید.</p></div><button class="primary" data-upload><span class="ico" data-icon="plus"></span>افزودن تصاویر</button></div>
+        <div class="panel"><div class="toolbar"><input id="search" placeholder="جست‌وجوی محصول…"><button class="secondary" id="selectAll">انتخاب همه</button><button class="secondary" id="createTaskFromQueue">ساخت تسک از انتخاب‌ها</button><span id="selectedCount" class="subtle"></span></div>
+        <div class="actions"><button class="primary" id="fullBatch">آماده‌سازی کامل</button><button class="secondary" data-bulk="generate">تولید محتوا</button><button class="secondary" data-bulk="render">ساخت WebP</button><button class="secondary" data-bulk="transfer">ارسال ZIP</button><button class="secondary" data-bulk="publish">ساخت پیش‌نویس</button></div>
+        <div id="batchProgress" class="batch-progress hidden"><span id="batchMessage"></span><button class="secondary" id="stopBatch">توقف پس از این محصول</button></div>
+        <div id="queueList"></div></div>
+      </section>
+      <section class="view hidden" id="tasks">
+        <div class="page-head"><div><span class="overline">پردازش دسته‌ای</span><h1>تسک‌های محلی</h1><p>برای هر دسته تصویر، مسیر خروجی، پرامپت و فیلدهای مستقل تعیین کنید.</p></div><button class="primary" id="newTask">تسک جدید</button></div>
+        <div id="taskProgress" class="panel hidden"><div class="toolbar"><span id="taskProgressText"></span><button class="secondary" id="stopTask">توقف پس از تصویر فعلی</button></div></div>
+        <div class="panel" id="taskList"><div class="empty">هنوز تسکی ساخته نشده است.</div></div>
+      </section>
+      <section class="view hidden" id="fields">
+        <div class="page-head"><div><span class="overline">ووکامرس</span><h1>فیلدهای محصول</h1><p>ساختار قابل نوشتن API سایت را دریافت و فیلدهای مورد نیاز را انتخاب کنید.</p></div><button class="primary" id="scanBtn"><span class="ico" data-icon="refresh"></span>اسکن فیلدها</button></div>
+        <div class="panel" id="fieldPanel"><div class="empty">ابتدا اتصال ووکامرس را تنظیم کنید و سپس اسکن را اجرا کنید.</div></div>
+        <div class="panel"><h3>دسته‌های محصول</h3><div id="categoryPanel" class="empty">دسته‌ها پس از اسکن نمایش داده می‌شوند.</div></div>
+        <button class="primary" id="saveFields">ذخیره انتخاب‌ها</button>
+      </section>
+      <section class="view hidden" id="files">
+        <div class="page-head"><div><span class="overline">مدیریت فایل</span><h1>مرورگر هاست</h1><p>پوشه‌ها و فایل‌های هاست را مرور کنید.</p></div></div>
+        <div class="panel"><div class="toolbar"><input id="ftpPath" value="/" dir="ltr"><button class="primary" id="ftpGo">باز کردن</button><button class="secondary" id="ftpUp">پوشه بالاتر</button><button class="secondary" id="ftpMkdir">پوشه جدید</button><button class="secondary" id="ftpUpload">آپلود فایل</button><input id="ftpFile" type="file" hidden></div><div id="ftpList" class="empty">برای مشاهده فایل‌ها مسیر را باز کنید.</div></div>
+      </section>
+      <section class="view hidden" id="connections">
+        <div class="page-head"><div><span class="overline">پیکربندی</span><h1>اتصال‌ها</h1><p>اطلاعات سرویس‌ها در پایگاه داده محلی این برنامه ذخیره می‌شود.</p></div></div>
+        <form id="connectionForm">
+          <div class="panel"><h3><span class="ico" data-icon="plug"></span> وردپرس و ووکامرس</h3><div class="form-grid">
+            <label>نشانی سایت<input name="wp_url" dir="ltr" placeholder="https://example.com"></label>
+            <label>نام کاربری وردپرس<input name="wp_user" dir="ltr" autocomplete="off"></label>
+            <label>رمز برنامه وردپرس<input name="wp_password" type="password" dir="ltr" autocomplete="new-password"></label>
+            <label>WooCommerce Consumer Key<input name="consumer_key" dir="ltr" autocomplete="off"></label>
+            <label>WooCommerce Consumer Secret<input name="consumer_secret" type="password" dir="ltr" autocomplete="new-password"></label>
+          </div></div>
+          <div class="panel"><h3><span class="ico" data-icon="spark"></span> OpenAI</h3><div class="form-grid">
+            <label>کلید API<input name="openai_key" type="password" dir="ltr" autocomplete="new-password"></label>
+            <label>نام مدل<input name="openai_model" dir="ltr" placeholder="gpt-4o-mini"></label>
+          </div></div>
+          <div class="panel"><h3><span class="ico" data-icon="folder"></span> هاست فایل</h3><div class="form-grid">
+            <label>میزبان FTP<input name="ftp_host" dir="ltr" placeholder="ftp.example.com"></label>
+            <label>پورت<input name="ftp_port" type="number" placeholder="21"></label>
+            <label>نام کاربری<input name="ftp_user" dir="ltr" autocomplete="off"></label>
+            <label>رمز عبور<input name="ftp_password" type="password" dir="ltr" autocomplete="new-password"></label>
+            <label>مسیر آپلود<input name="ftp_path" dir="ltr" placeholder="/downloads"></label>
+            <label>دامنه لینک دانلود<input name="download_base" dir="ltr" placeholder="https://gravitydl.ir"></label>
+            <label class="check"><input name="ftp_tls" type="checkbox" checked> استفاده از FTPS</label>
+          </div></div>
+          <button class="primary" type="submit">ذخیره اتصال‌ها</button>
+        </form>
+      </section>
+      <section class="view hidden" id="diagnostics">
+        <div class="page-head"><div><span class="overline">بررسی سرویس‌ها</span><h1>تست اتصال‌ها</h1><p>ابتدا تنظیمات اتصال را ذخیره کنید. هر مرحله را جداگانه یا همه را با هم بررسی کنید.</p></div><button class="primary" id="runChecks">تست همه مراحل</button></div>
+        <div class="panel"><div id="checkList"></div></div>
+        <div class="panel"><h3>تست تولید واقعی OpenAI</h3><p class="subtle">این آزمون یک درخواست کوتاه تولید متن می‌فرستد و ممکن است هزینه داشته باشد.</p><button class="secondary" id="testAiGenerate">تست تولید متن</button><div id="aiGenerateResult" class="check-detail"></div></div>
+        <p class="subtle">تست‌های معمول محصول یا فایل واقعی ایجاد نمی‌کنند. مجوز نوشتن و دسترسی به ZIP نهایی فقط هنگام اجرای واقعی مشخص می‌شود.</p>
+      </section>
+      <section class="view hidden" id="settings">
+        <div class="page-head"><div><span class="overline">پیکربندی</span><h1>تنظیمات پردازش</h1><p>ظاهر واترمارک و مشخصات خروجی تصویر را تنظیم کنید.</p></div></div>
+        <form id="settingsForm"><div class="panel"><h3>واترمارک و WebP</h3><div class="form-grid">
+          <label>متن واترمارک<input name="watermark_text" dir="ltr"></label>
+          <label>تعداد واترمارک<input name="watermark_count" type="number" min="0" max="36"></label>
+          <label>شفافیت (درصد)<input name="watermark_opacity" type="range" min="0" max="100"><output></output></label>
+          <label>زاویه (درجه)<input name="watermark_angle" type="range" min="-90" max="90"><output></output></label>
+          <label>کیفیت WebP<input name="quality" type="range" min="30" max="100"><output></output></label>
+          <label>عنوان دکمه دانلود<input name="download_name"></label>
+          <label>افزونه سئو<select name="seo_provider"><option value="yoast">Yoast SEO</option><option value="rankmath">Rank Math</option><option value="none">بدون افزونه</option></select></label>
+          <label>کلید متای دکمه دانلود قالب<input name="download_meta_key" dir="ltr" placeholder="اختیاری"></label>
+        </div><div class="toolbar"><label class="secondary file-label">بارگذاری واترمارک PNG<input type="file" id="stampFile" accept="image/png" hidden></label><button type="button" class="secondary" id="clearStamp">استفاده از متن</button><span id="stampState" class="subtle"></span></div></div>
+        <button class="primary" type="submit">ذخیره تنظیمات</button></form>
+      </section>
+    </div>
+  </main>
+</div>
+<input type="file" id="fileInput" multiple accept="image/*" hidden>
+<dialog id="taskDialog"><form id="taskForm">
+  <div class="dialog-head"><div><span class="overline">تنظیم دسته</span><h2>ساخت تسک محلی</h2></div><button type="button" class="icon-button" id="closeTask">×</button></div>
+  <div class="form-grid">
+    <label>نام تسک<input name="name" required placeholder="مثلاً تصاویر دسته اول"></label>
+    <label>مسیر مطلق ذخیره روی دستگاه اجرای برنامه<input name="output_dir" required dir="ltr"></label>
+    <label class="wide">پرامپت اختصاصی این دسته<textarea name="prompt" rows="4" placeholder="لحن، کلمات کلیدی و مواردی که نباید نوشته شوند…"></textarea></label>
+    <label class="wide">الگوی لینک دانلود<input name="download_template" dir="ltr" placeholder="https://gravitydl.ir/downloads/{stem}.zip"><small class="subtle">جای‌گذارها &#123;stem&#125;، &#123;filename&#125; و &#123;id&#125; هستند. بدون الگو، لینک فعلی محصول استفاده می‌شود.</small></label>
+    <div class="wide"><strong>فیلدهای خروجی</strong><p class="subtle">فیلدهای تیک‌خورده تولید می‌شوند. انتخاب لینک دانلود دکمه «دانلود» را نیز اضافه می‌کند.</p><div id="taskFields" class="task-fields"></div></div>
+  </div>
+  <div class="dialog-actions"><button class="primary" type="submit">ذخیره تسک</button><span id="taskSelected" class="subtle"></span></div>
+</form></dialog>
+<dialog id="taskPreview"><div class="dialog-head"><h2>خروجی تسک</h2><button class="icon-button" id="closeTaskPreview">×</button></div><p id="taskFolder" dir="ltr"></p><pre id="taskJson" dir="auto"></pre></dialog>
+<dialog id="editor"><form id="editForm"><div class="dialog-head"><div><span class="overline">بازبینی محصول</span><h2>ویرایش پیش‌نمایش</h2></div><button type="button" class="icon-button" id="closeEditor">×</button></div>
+  <div class="product-editor">
+    <div class="product-main">
+      <label class="title-label">نام محصول<input name="title" required placeholder="نام محصول"></label>
+      <label class="title-label">نامک<input name="slug" dir="ltr"></label>
+      <div class="editor-box"><div class="box-title">توضیحات محصول <span class="text-tabs"><button type="button" class="tab active" id="visualTab">نمایش</button><button type="button" class="tab" id="htmlTab">HTML</button></span></div>
+        <div id="visualDescription" contenteditable="true" class="rich-text" role="textbox" aria-label="توضیحات محصول"></div>
+        <textarea name="description" id="descriptionHtml" class="html-text hidden" rows="7" dir="auto"></textarea>
+      </div>
+      <div class="editor-box"><div class="box-title">داده‌های محصول <span class="badge">محصول ساده</span></div>
+        <div class="product-data form-grid">
+          <label>قیمت<input name="regular_price" inputmode="decimal"></label>
+          <label>لینک دانلود<input name="download_url" dir="ltr"></label>
+          <div class="wide" id="extraFields"></div>
+          <label class="wide">فیلدهای تکمیلی (JSON)<textarea name="extra" dir="ltr" rows="3"></textarea></label>
+        </div>
+      </div>
+      <div class="editor-box"><div class="box-title">توضیحات کوتاه محصول</div><textarea name="short_description" rows="3"></textarea></div>
+      <div class="editor-box"><div class="box-title">سئو</div><div class="product-data form-grid">
+        <label class="wide">عنوان سئو<input name="seo_title"></label><label class="wide">توضیحات سئو<textarea name="seo_description" rows="3"></textarea></label>
+      </div></div>
+    </div>
+    <aside class="product-side">
+      <div class="editor-box"><div class="box-title">تصویر محصول</div><div class="side-image"><img id="editImage" alt="پیش‌نمایش تصویر"><button type="button" class="secondary" id="editRender">پیش‌نمایش WebP</button></div></div>
+      <div class="editor-box"><div class="box-title">دسته‌های محصول</div><div id="editCategories" class="category-options"></div><label class="title-label">شناسه دسته‌ها<input name="categories" dir="ltr" placeholder="12, 34"></label></div>
+      <div class="editor-box"><div class="box-title">برچسب‌ها</div><label class="title-label">با ویرگول جدا کنید<input name="tags"></label></div>
+    </aside>
+  </div><div class="dialog-actions"><button type="submit" class="primary">ذخیره تغییرات</button><button type="button" class="secondary" id="editGenerate">تولید با هوش مصنوعی</button></div>
+</form></dialog>
+<div id="toast" role="status"></div>
+<script>window.GRAVITY_BASE = {{ request.script_root|tojson }};</script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='tasks.js') }}"></script>
+</body></html>
