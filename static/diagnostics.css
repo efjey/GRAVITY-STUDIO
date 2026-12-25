@@ -10,3 +10,6 @@
 .check-badge.warn{background:#fff0d9;color:#895314}
 .check-badge.error,.check-detail.error{background:#fce8ec;color:#9b3047}
 .check-badge.running{background:#eee5ff;color:#6941c6}
+.check-badge.running{background:#eee5ff;color:#6941c6}
+#checkSummary{margin:0 0 8px;min-height:1em}
+.check-one:disabled{cursor:default}

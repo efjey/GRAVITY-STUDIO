@@ -220,33 +220,60 @@ const checkStages = [
  ['local','پردازش تصویر و ZIP','تبدیل WebP و واترمارک و آرشیو']
 ];
 const checkResults = {};
+const activeChecks = new Map();
+let checkingAll = false;
 function drawChecks(){
  const names={pass:'موفق',warn:'نیازمند بررسی',error:'ناموفق',running:'در حال بررسی'};
  $('#checkList').innerHTML=checkStages.map(([id,title,desc])=>{
   const r=checkResults[id], status=r?.status||'idle';
   return '<div class="check-row"><div class="check-info"><strong>'+esc(title)+'</strong><small>'+esc(desc)+'</small>' +
     (r?.detail?'<div class="check-detail">'+esc(r.detail)+(r.milliseconds!==undefined?' · '+fa(r.milliseconds)+' ms':'')+'</div>':'')+
-    '</div><span class="check-badge '+status+'">'+esc(names[status]||'آزمایش نشده')+'</span><button class="secondary check-one" data-stage="'+id+'">تست</button></div>';
+    '</div><span class="check-badge '+status+'">'+esc(names[status]||'آزمایش نشده')+'</span><button class="secondary check-one" data-stage="'+id+'" '+(status==='running'?'disabled':'')+'>'+(status==='running'?'در حال بررسی':'تست')+'</button></div>';
  }).join('');
- $$('.check-one').forEach(b=>b.onclick=()=>run(()=>runCheck(b.dataset.stage)));
+ const finished=checkStages.filter(([id])=>['pass','warn','error'].includes(checkResults[id]?.status)).length;
+ $('#checkSummary').textContent=activeChecks.size?'در حال بررسی '+fa(activeChecks.size)+' مرحله':'نتیجه '+fa(finished)+' از '+fa(checkStages.length)+' مرحله';
+ $('#runChecks').disabled=checkingAll;
+ $$('.check-one').forEach(b=>b.onclick=()=>{runCheck(b.dataset.stage);});
 }
-async function runCheck(id){
- checkResults[id]={status:'running'};drawChecks();
- try{checkResults[id]=await api('/api/diagnostics/'+id,{});}
- catch(e){checkResults[id]={status:'error',detail:e.message};}
- drawChecks();
+async function requestCheck(id){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),id==='ai_generate'?110000:90000);
+ try{
+  const res=await fetch(appUrl('/api/diagnostics/'+id),{method:'POST',signal:controller.signal});
+  let data;
+  try{data=await res.json();}catch{throw Error('پاسخ برنامه قابل خواندن نیست.');}
+  if(!res.ok)throw Error(data.error||'آزمون انجام نشد.');
+  if(!['pass','warn','error'].includes(data.status))throw Error('نتیجه آزمون معتبر نیست.');
+  return data;
+ }catch(e){
+  if(e.name==='AbortError')throw Error('زمان انتظار آزمون پایان یافت. دوباره تلاش کنید.');
+  throw e;
+ }finally{clearTimeout(timer);}
 }
-$('#runChecks').onclick=()=>run(async()=>{
- for(const [id] of checkStages)await runCheck(id);
- toast('بررسی همه مراحل پایان یافت.');
-});
-$('#testAiGenerate').onclick=()=>{
+function runCheck(id){
+ if(activeChecks.has(id))return activeChecks.get(id);
+ checkResults[id]={status:'running'};
+ const pending=requestCheck(id).then(result=>{checkResults[id]=result;})
+  .catch(e=>{checkResults[id]={status:'error',detail:e.message||'ارتباط با برنامه برقرار نشد.'};})
+  .finally(()=>{activeChecks.delete(id);drawChecks();});
+ activeChecks.set(id,pending);drawChecks();return pending;
+}
+$('#runChecks').onclick=async()=>{
+ if(checkingAll)return;
+ checkingAll=true;
+ try{
+  for(const [id] of checkStages)if(!activeChecks.has(id))delete checkResults[id];
+  await Promise.all(checkStages.map(([id])=>runCheck(id)));
+  toast('بررسی همه مراحل پایان یافت.');
+ }finally{checkingAll=false;drawChecks();}
+};
+$('#testAiGenerate').onclick=async()=>{
  if(!confirm('یک درخواست کوتاه به OpenAI ارسال شود؟ ممکن است هزینه داشته باشد.'))return;
- run(async()=>{
-  const el=$('#aiGenerateResult');el.textContent='در حال بررسی…';
-  try{const r=await api('/api/diagnostics/ai_generate',{});el.textContent=r.detail;el.className='check-detail '+r.status;}
-  catch(e){el.textContent=e.message;el.className='check-detail error';}
- });
+ const button=$('#testAiGenerate'),el=$('#aiGenerateResult');
+ button.disabled=true;el.textContent='در حال بررسی…';el.className='check-detail';
+ try{const r=await requestCheck('ai_generate');el.textContent=r.detail;el.className='check-detail '+r.status;}
+ catch(e){el.textContent=e.message;el.className='check-detail error';}
+ finally{button.disabled=false;}
 };
 drawChecks();
 run(reload);

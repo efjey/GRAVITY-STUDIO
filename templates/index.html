@@ -131,7 +131,7 @@
       </section>
       <section class="view hidden" id="diagnostics">
         <div class="page-head"><div><span class="overline">بررسی سرویس‌ها</span><h1>تست اتصال‌ها</h1><p>ابتدا تنظیمات اتصال را ذخیره کنید. هر مرحله را جداگانه یا همه را با هم بررسی کنید.</p></div><button class="primary" id="runChecks">تست همه مراحل</button></div>
-        <div class="panel"><div id="checkList"></div></div>
+        <div class="panel"><div id="checkSummary" class="check-detail" role="status" aria-live="polite"></div><div id="checkList"></div></div>
         <div class="panel"><h3>تست تولید واقعی OpenAI</h3><p class="subtle">این آزمون یک درخواست کوتاه تولید متن می‌فرستد و ممکن است هزینه داشته باشد.</p><button class="secondary" id="testAiGenerate">تست تولید متن</button><div id="aiGenerateResult" class="check-detail"></div></div>
         <p class="subtle">تست‌های معمول محصول یا فایل واقعی ایجاد نمی‌کنند. مجوز نوشتن و دسترسی به ZIP نهایی فقط هنگام اجرای واقعی مشخص می‌شود.</p>
       </section>

@@ -1,5 +1,6 @@
 """Optional UI smoke test. Requires Playwright and a local Chrome executable."""
 import os
+import json
 from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 from pathlib import Path
@@ -15,6 +16,8 @@ def main():
         with app.test_client() as client:
             client.post('/api/settings', json={'wp_url':'https://example.com'})
         publish_fail = [True]
+        mock_checks = [False]
+        fail_openai = [True]
         def fake_wp(s, method, path, **kwargs):
             if publish_fail[0]:
                 raise ValueError('خطای آزمایشی 401')
@@ -29,6 +32,14 @@ def main():
             req = route.request
             url = urlparse(req.url)
             path = url.path + ('?' + url.query if url.query else '')
+            if mock_checks[0] and url.path.startswith('/api/diagnostics/'):
+                stage = url.path.rsplit('/',1)[-1]
+                if stage == 'openai' and fail_openai[0]:
+                    route.abort()
+                    return
+                route.fulfill(status=200, content_type='application/json',
+                    body=json.dumps({'status':'pass','detail':'آزمون محلی','milliseconds':1}))
+                return
             mock = patch.object(workspace, 'wp', fake_wp) if path.endswith('/publish') else nullcontext()
             with mock, app.test_client() as client:
                 response = client.open(path, method=req.method, data=req.post_data_buffer,
@@ -45,6 +56,16 @@ def main():
         page.locator('[data-view="diagnostics"]').click()
         page.locator('[data-stage="local"]').click()
         page.wait_for_function("document.querySelector('[data-stage=local]').parentElement.querySelector('.check-badge').classList.contains('pass')")
+        mock_checks[0] = True
+        page.evaluate("busy=true")
+        page.locator('#runChecks').click()
+        page.wait_for_function("document.querySelector('#checkSummary').textContent.includes('۶ از ۶')")
+        assert page.locator('[data-stage=openai]').locator('..').locator('.check-badge.error').is_visible()
+        fail_openai[0] = False
+        page.locator('[data-stage=openai]').click()
+        page.wait_for_function("document.querySelector('[data-stage=openai]').parentElement.querySelector('.check-badge').classList.contains('pass')")
+        page.evaluate("busy=false")
+        mock_checks[0] = False
         page.locator('#fileInput').set_input_files({'name':'sample.png','mimeType':'image/png','buffer':image_bytes()})
         page.locator('.edit').first.click()
         assert page.locator('#editor').is_visible()
