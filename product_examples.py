@@ -1,5 +1,8 @@
 """Learn product layouts from a user-selected sample of WooCommerce products."""
 import json
+import html
+import heapq
+import math
 import re
 import secrets
 from collections import Counter
@@ -10,7 +13,7 @@ from urllib.parse import unquote
 import unicodedata
 
 from flask import Blueprint, jsonify, request
-from product_templates import template_snapshot, reference_by_id, make_plan, EXTRA_FIELDS, SEO_META
+from product_templates import template_snapshot, make_plan, EXTRA_FIELDS, SEO_META
 
 BASE_SCAN_FIELDS = {'name','slug','description','short_description','categories','tags','images',
                     'regular_price','sale_price','sku','stock_quantity','downloadable','downloads'}
@@ -22,7 +25,7 @@ def present(value):
     return value is not None and value != '' and value != [] and value != {}
 
 def normalize(text):
-    value = unicodedata.normalize('NFKC',str(text or ''))
+    value = unicodedata.normalize('NFKC',html.unescape(str(text or '')))
     return value.translate(str.maketrans('يىكۀة','ییکهه')).casefold().replace('\u200c',' ').replace('_',' ').replace('-',' ')
 
 def product_query(it):
@@ -39,7 +42,7 @@ def writable_attributes(values):
     return out
 
 def sample_product(p, meta_keys):
-    keys = EXTRA_FIELDS | {'id','name','slug','type','description','short_description','categories',
+    keys = EXTRA_FIELDS | {'id','name','slug','type','status','description','short_description','categories',
                             'tags','regular_price','sale_price','downloadable'}
     result = {k:p[k] for k in keys if k in p}
     result['attributes'] = writable_attributes(result.get('attributes', []))
@@ -61,10 +64,12 @@ def similarity(query, product, preferred_categories=()):
     ratio = max(SequenceMatcher(None,q,title).ratio(), SequenceMatcher(None,q,slug).ratio())
     cats = {c.get('id') for c in product.get('categories',[])}
     category_bonus = .12 if cats & set(preferred_categories) else 0
-    return min(1.0, .65*overlap + .35*ratio + category_bonus)
+    keys = set((product.get('layout') or {}).get('meta_keys',[]))
+    layout_bonus = (.08*('faraz_more_details' in keys) + .03*('_faraz_custom_tabs_data' in keys)) if overlap else 0
+    return min(1.0, .65*overlap + .35*ratio + category_bonus + layout_bonus)
 
 def nearest(products, query, categories=(), limit=5):
-    ranked = [(similarity(query,p,categories),p) for p in products if p.get('type') == 'simple']
+    ranked = [(similarity(query,p,categories),p) for p in products if p.get('type') in ('simple','external')]
     return sorted(ranked,key=lambda pair:(-pair[0],pair[1].get('id',0)))[:limit]
 
 def reference_context(matches, meta_keys):
@@ -133,12 +138,42 @@ def register_examples(app, db, settings, save_settings, wp, item):
     @lru_cache(maxsize=2)
     def products(scan_id):
         with db() as c:
-            rows = c.execute('SELECT value FROM example_products WHERE scan_id=?',(scan_id,)).fetchall()
+            rows = c.execute('SELECT value FROM example_products WHERE scan_id=? ORDER BY product_id DESC',(scan_id,)).fetchall()
         return [json.loads(row[0]) for row in rows]
+
+    @lru_cache(maxsize=2)
+    def search_index(scan_id):
+        catalog = products(scan_id)
+        supported = [p for p in catalog if p.get('type') in ('simple','external')]
+        published = [p for p in supported if p.get('status','publish') == 'publish']
+        candidates = published or supported
+        postings = {}
+        for i,p in enumerate(candidates):
+            words = tokens(str(p.get('name',''))+' '+unquote(str(p.get('slug',''))))
+            for word in words: postings.setdefault(word,[]).append(i)
+        return candidates, postings, {str(p['id']):p for p in catalog}
+
+    @lru_cache(maxsize=2)
+    def category_index(scan_id):
+        categories = {}
+        for product in products(scan_id):
+            if product.get('type') not in ('simple','external'): continue
+            for category in product.get('categories',[]):
+                if category.get('id') and category.get('name'):
+                    categories[category['id']] = category
+        return categories
 
     @lru_cache(maxsize=256)
     def ranked(scan_id, query, categories):
-        return nearest(products(scan_id),query,categories)
+        candidates, postings, _ = search_index(scan_id)
+        if len(candidates) <= 500: return nearest(candidates,query,categories)
+        scores = Counter()
+        for word in tokens(query):
+            hits = postings.get(word,[])
+            weight = 1 + math.log((len(candidates)+1)/(len(hits)+1))
+            for i in hits: scores[i] += weight
+        shortlist = heapq.nlargest(300,scores,key=scores.get) if scores else range(min(300,len(candidates)))
+        return nearest([candidates[i] for i in shortlist],query,categories)
 
     def active(s):
         id = s.get('active_example_scan')
@@ -159,15 +194,17 @@ def register_examples(app, db, settings, save_settings, wp, item):
     @bp.post('/api/product-examples/scans')
     def start_scan():
         s = settings(); body = request.get_json() or {}
-        limit = int(body.get('limit',100))
+        limit = int(body.get('limit',0))
         if limit < 0: raise ValueError('تعداد نمونه معتبر نیست.')
-        status = body.get('status','publish')
+        status = body.get('status','any')
         if status not in ('publish','draft','any'): raise ValueError('وضعیت معتبر نیست.')
         meta = {str(k).strip() for k in body.get('meta_keys',[]) if str(k).strip()} | SEO_META
         if s.get('download_meta_key'): meta.add(s['download_meta_key'])
-        scan = {'id':secrets.token_hex(12),'version':2,'site':s.get('wp_url'), 'status':'running',
+        scan = {'id':secrets.token_hex(12),'version':2,'coverage':'all_supported_types',
+                'site':s.get('wp_url'), 'status':'running',
                 'product_status':status,'limit':limit,'page':1,'count':0,'simple_count':0,
-                'field_counts':{},'meta_counts':{},'meta_keys':sorted(meta),'type_counts':{},
+                'field_counts':{},'meta_counts':{},'meta_keys':sorted(meta),'type_counts':{},'status_counts':{},
+                'reference_count':0,
                 'sample_titles':[],'started_at':datetime.now(timezone.utc).isoformat()}
         if not scan['site']: raise ValueError('ابتدا سایت ووکامرس را تنظیم کنید.')
         save_scan(scan)
@@ -178,7 +215,7 @@ def register_examples(app, db, settings, save_settings, wp, item):
         scan = get_scan(id); s = settings()
         if scan['status'] != 'running': raise ValueError('این اسکن در حال اجرا نیست.')
         if scan['site'] != s.get('wp_url'): raise ValueError('سایت تنظیم‌شده تغییر کرده است.')
-        params = {'per_page':50,'page':scan['page'],'orderby':'date','order':'desc',
+        params = {'per_page':50,'page':scan['page'],'orderby':'id','order':'asc',
                   'status':scan['product_status']}
         response = wp(s,'GET','wc/v3/products',params=params,timeout=60)
         rows = response.json()
@@ -192,10 +229,13 @@ def register_examples(app, db, settings, save_settings, wp, item):
             stored.append(p)
             kind = p.get('type') or 'unknown'
             scan['type_counts'][kind] = scan['type_counts'].get(kind,0)+1
+            status = p.get('status') or 'unknown'
+            scan.setdefault('status_counts',{})[status] = scan.get('status_counts',{}).get(status,0)+1
             scan['count'] += 1
-            if kind == 'simple':
-                scan['simple_count'] += 1
-                if len(scan['sample_titles']) < 10: scan['sample_titles'].append(p.get('name',''))
+            if kind in ('simple','external'):
+                if kind == 'simple': scan['simple_count'] += 1
+                scan['reference_count'] += 1
+                scan['sample_titles'] = (scan['sample_titles'] + [p.get('name','')])[-10:]
                 for k in layout['meta_keys']:
                     scan['meta_counts'][k] = scan['meta_counts'].get(k,0)+1
                 for k in layout['fields']:
@@ -220,7 +260,7 @@ def register_examples(app, db, settings, save_settings, wp, item):
             s['profile_field_keys'] = sorted(fields)
             s['profile_meta_keys'] = sorted(scan['meta_counts'])
             s['profile_configured'] = True
-            s['use_product_examples'] = bool(scan['simple_count'])
+            s['use_product_examples'] = bool(scan['reference_count'])
             if 'rank_math_title' in scan['meta_counts']: s['seo_provider'] = 'rankmath'
             s['active_example_scan'] = id
             save_settings(s)
@@ -271,19 +311,13 @@ def register_examples(app, db, settings, save_settings, wp, item):
 
     def context(s, it):
         scan = active(s)
-        if not scan or not s.get('use_product_examples') or not scan.get('simple_count'): return None
+        if not scan or not s.get('use_product_examples') or not scan.get('reference_count',scan.get('simple_count')): return None
         if scan.get('version') != 2:
             raise ValueError('برای خواندن فیلدهای اختصاصی، محصولات سایت را دوباره اسکن کنید.')
-        catalog = products(scan['id'])
-        categories = {}
-        for product in catalog:
-            if product.get('type') != 'simple': continue
-            for category in product.get('categories',[]):
-                if category.get('id') and category.get('name'):
-                    categories[category['id']] = category
+        categories = category_index(scan['id'])
         matches = ranked(scan['id'],product_query(it),tuple(s.get('category_ids',[])))
-        chosen = reference_by_id(catalog,it.get('reference_product_id'))
-        if chosen and chosen.get('type') == 'simple':
+        chosen = search_index(scan['id'])[2].get(str(it.get('reference_product_id')))
+        if chosen and chosen.get('type') in ('simple','external'):
             matches = [(1.0,chosen)] + [(score,p) for score,p in matches if p['id'] != chosen['id']]
         related = [(score,p) for score,p in matches if score >= max(.24,matches[0][0]*.65)] if matches else []
         return {'matches':matches,'related':related,'fields':set(s.get('profile_field_keys',[])),

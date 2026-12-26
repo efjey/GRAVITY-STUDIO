@@ -47,7 +47,8 @@ def main():
                     {'id':1,'name':'Forest landscape','slug':'forest-landscape','type':'simple',
                      'categories':[{'id':4,'name':'Nature'}], 'virtual':True,
                      'attributes':[{'name':'Format','options':['PNG']}],
-                     'meta_data':[{'key':'license_label','value':'Personal'}]}]
+                     'meta_data':[{'key':'license_label','value':'Personal'},
+                                  {'key':'faraz_more_details','value':'<h1>Forest</h1><h2>Introduction</h2><p>Text</p>'}]}]
                 return response
             mock = (patch.object(workspace, 'wp', fake_wp) if path.endswith('/publish') else
                     patch.object(workspace, 'wp', example_wp) if '/api/product-examples/scans/' in path
@@ -63,8 +64,8 @@ def main():
         for view in ['queue', 'tasks', 'fields', 'examples', 'files', 'connections', 'diagnostics', 'settings', 'home']:
             page.locator('[data-view="'+view+'"]').click()
             assert page.locator('#'+view).is_visible(), view
-        page.locator('[data-view="examples"]').click()
-        page.locator('#startExamples').click()
+        page.locator('[data-view="diagnostics"]').click()
+        page.locator('#scanAllProducts').click()
         page.locator('#exampleConfigPanel').wait_for()
         assert page.locator('.exampleField[value=attributes]').is_checked()
         page.locator('#saveExamples').click()
@@ -87,6 +88,7 @@ def main():
         assert page.locator('#editor').is_visible()
         page.wait_for_function("document.querySelector('#templateLayout').textContent.includes('Forest landscape')")
         assert page.locator('#referenceChoice option').count() >= 2
+        assert page.locator('#siteDetailsBox').is_visible()
         page.locator('#editForm [name=title]').fill('محصول آزمایشی')
         page.locator('#editRender').click()
         page.wait_for_function("document.querySelector('#editImage').src.includes('.webp')")

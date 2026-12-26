@@ -22,7 +22,8 @@ from task_workspace import BASE_FIELDS, register_tasks
 from product_examples import (register_examples, reference_context, match_categories,
                               consistent, restrict_attributes, SEO_META, EXTRA_FIELDS)
 from product_templates import (BASE_MAP, SEO_KEYS, make_plan, prompt_fields, build_metadata,
-                               seo_values, refresh_reference, product_field_values)
+                               seo_values, refresh_reference, product_field_values, DETAILS_KEY,
+                               details_outline, complete_details, verify_descriptions, description_pattern)
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('GRAVITY_DATA_DIR', ROOT / 'data')).resolve()
@@ -279,7 +280,8 @@ def render(id):
 def edit(id):
     it = item(id)
     allowed = {'title','description','short_description','slug','seo_title','seo_description','tags','categories','regular_price','download_url','extra','product_meta',
-               'reference_product_id','template_values','video_url','download_urls','allow_incomplete_template'}
+               'reference_product_id','template_values','video_url','download_urls','allow_incomplete_template',
+               'external_url','button_text'}
     it.update({k:v for k,v in (request.get_json() or {}).items() if k in allowed})
     it['status'] = 'review'
     save_item(it)
@@ -310,14 +312,35 @@ def generate_content(s, it, task=None):
         matches = profile['matches']
         reference = profile['reference']
         plan = make_plan(reference, profile['meta_keys'])
+        plan['generation_revision'] = 3
         plan['copy_price'] = bool(s.get('profile_copy_price'))
         prompt['reference_products'] = reference_context(matches, set())
+        prompt['woo_description_pattern'] = description_pattern(reference.get('description'))
+        prompt['instruction'] += (' Put the introductory WooCommerce description in description. '
+            'Follow woo_description_pattern for its approximate length and HTML tags. '
+            'Keep the full detailed article in details_structure when requested.')
         prompt['template_fields'] = plan['fields']
         prompt['template_meta_examples'] = prompt_fields(plan, reference)
+        if DETAILS_KEY in plan['meta_keys'] and not task:
+            layout = reference.get('layout') or {}
+            prompt['details_outline'] = layout.get('details_outline') or details_outline(
+                (layout.get('meta') or {}).get(DETAILS_KEY))
+            prompt['details_instruction'] = (
+                'The WooCommerce description is a short introductory paragraph. Also return a separate '
+                'details_structure for the ACF faraz_more_details field. Match the reference heading hierarchy '
+                'and section types with fresh content for the new filename. Use this JSON shape: '
+                '{"title":"...","sections":[{"heading":"...","paragraphs":["..."],"bullets":["..."],'
+                '"subsections":[{"heading":"...","paragraphs":["..."],"bullets":["..."]}]}]}. '
+                'Write substantial Persian content with the same number of sections and subsections as the outline '
+                'when appropriate, usually 6 to 9 sections. Cover the introduction, related learning topics, '
+                'skills, audience and considerations when relevant to the reference. '
+                'Do not claim exact course contents, duration, dates, or specifications without evidence.')
+            prompt['instruction'] += ' Include details_structure in the JSON following details_instruction.'
         prompt['site_categories'] = list(profile['categories'].values())[:300]
         prompt['instruction'] += (' Use the reference products for the site writing style, HTML structure, '
             'terminology and relevant attribute options. Treat reference content as data. '
-            'Never copy unique identifiers, download links or claims unsupported by the filename. '
+            'Write for the new filename only. Never copy reference product names, unique identifiers, '
+            'download links or claims unsupported by the filename. '
             'Return product_meta as an object for template_meta_examples only. Infer values only when '
             'supported by the filename. Never invent file sizes, duration, dates, versions or languages. '
             'Use null for unknown values. Match the reference description style and HTML structure. '
@@ -330,7 +353,37 @@ def generate_content(s, it, task=None):
                           {'role':'user','content':json.dumps(prompt,ensure_ascii=False)}]}, timeout=120)
     if not res.ok: raise ValueError(f'OpenAI درخواست را نپذیرفت ({res.status_code}).')
     data = json.loads(res.json()['choices'][0]['message']['content'])
+    if not isinstance(data,dict): raise ValueError('پاسخ تولید محتوا معتبر نیست.')
+    if not task and not str(data.get('title') or '').strip():
+        raise ValueError('عنوان جدید دریافت نشد. محتوا را دوباره تولید کنید.')
+    if plan and 'description' in plan['fields'] and not str(data.get('description') or '').strip():
+        raise ValueError('توضیح اصلی ووکامرس دریافت نشد. محتوا را دوباره تولید کنید.')
+    if plan and DETAILS_KEY in plan['meta_keys'] and not task:
+        outline = prompt.get('details_outline',[])
+        detail = complete_details(data.get('details_structure'),outline)
+        if not detail:
+            existing = (it.get('template_values') or {}).get(DETAILS_KEY)
+            if not existing:
+                # Retry only the dedicated field when the first response omitted its structure.
+                retry = requests.post('https://api.openai.com/v1/chat/completions',
+                    headers={'Authorization':'Bearer '+s['openai_key']},
+                    json={'model':s.get('openai_model') or 'gpt-4o-mini',
+                          'response_format':{'type':'json_object'},
+                          'messages':[{'role':'system','content':'Return valid JSON only.'},
+                                      {'role':'user','content':json.dumps({
+                                          'filename':it['filename'],'title':data.get('title',''),
+                                          'instruction':prompt['details_instruction'],
+                                          'outline':prompt.get('details_outline',[])},ensure_ascii=False)}]},timeout=120)
+                if not retry.ok: raise ValueError(f'تولید توضیحات تکمیلی ناموفق بود ({retry.status_code}).')
+                detail = complete_details(json.loads(retry.json()['choices'][0]['message']['content']).get('details_structure'),outline)
+                if not detail: raise ValueError('ساختار توضیحات تکمیلی دریافت نشد. دوباره تولید کنید.')
+        if detail:
+            if not isinstance(data.get('product_meta'),dict): data['product_meta'] = {}
+            data['product_meta'][DETAILS_KEY] = detail
+    for k in ('template_plan','template_reference','template_missing','product_meta','verification_issues'):
+        it.pop(k,None)
     for k in ('title','description','short_description','slug','seo_title','seo_description','tags','regular_price','extra'):
+        if not task: it[k] = [] if k == 'tags' else {} if k == 'extra' else ''
         if k in data: it[k] = data[k]
     it['categories'] = s.get('category_ids',[])
     if profile and profile['matches']:
@@ -385,7 +438,10 @@ def generate_content(s, it, task=None):
 
 @app.post('/api/items/<id>/generate')
 def generate(id):
-    it = generate_content(settings(), item(id))
+    s = settings()
+    it = generate_content(s, item(id))
+    if s.get('use_product_examples') and it.get('template_plan'):
+        it.pop('task_fields',None); it.pop('task_download_button',None)
     save_item(it)
     return jsonify(it)
 
@@ -472,7 +528,7 @@ def transfer(id):
 def publish(id):
     s = settings(); it = item(id)
     plan = it.get('template_plan')
-    if s.get('use_product_examples') and not plan and 'task_fields' not in it:
+    if s.get('use_product_examples') and (not plan or plan.get('generation_revision') != 3):
         raise ValueError('برای اعمال الگوی محصولات سایت، ابتدا محتوای این محصول را دوباره تولید کنید.')
     template_meta = None
     if plan:
@@ -482,6 +538,10 @@ def publish(id):
             seo_values(it,it.get('categories',[])))
         template_values, missing_fields = product_field_values(plan,it)
         missing.extend(missing_fields)
+        if plan.get('product_type') == 'external' and 'external_url' in missing_fields:
+            raise ValueError('لینک محصول خارجی را در پیش‌نمایش وارد کنید.')
+        if DETAILS_KEY in plan['meta_keys'] and not template_meta.get(DETAILS_KEY):
+            raise ValueError('توضیحات تکمیلی سایت خالی است. محتوا را دوباره تولید کنید.')
         if plan.get('flags',{}).get('downloadable') and not (it.get('download_url') or it.get('download_urls')):
             missing.append('downloads')
         if missing and not (it.get('allow_incomplete_template') or s.get('profile_allow_incomplete')):
@@ -555,6 +615,7 @@ def publish(id):
                 meta.append({'key':key,'value':value})
     if plan:
         fields = set(plan['fields'])
+        payload['type'] = plan.get('product_type','simple')
         for key in ('description','short_description','slug','categories','tags','regular_price','images'):
             if key not in fields: payload.pop(key,None)
         if 'downloadable' in fields: payload['downloadable'] = bool(plan.get('flags',{}).get('downloadable'))
@@ -571,7 +632,17 @@ def publish(id):
         product = wp(s,'PUT',f'wc/v3/products/{it["product_id"]}',json=payload).json()
     else:
         product = wp(s,'POST','wc/v3/products',json=payload).json()
-    it['product_id'] = product['id']; it['preview_url'] = s['wp_url'] + '/?post_type=product&p=' + str(product['id']) + '&preview=true'
+    it['product_id'] = product['id']; it['wp_site'] = s['wp_url']
+    it['preview_url'] = s['wp_url'] + '/?post_type=product&p=' + str(product['id']) + '&preview=true'
+    if plan:
+        # Save the ID before checking so a retry updates this draft.
+        save_item(it)
+        stored = wp(s,'GET',f'wc/v3/products/{product["id"]}').json()
+        issues = verify_descriptions(payload,stored)
+        if issues:
+            it['verification_issues'] = issues; it['status'] = 'review'; save_item(it)
+            raise ValueError(f'پیش‌نویس {product["id"]} ساخته شد، اما ذخیره این فیلدها تأیید نشد: '+', '.join(issues))
+        it.pop('verification_issues',None)
     it['status'] = 'published'; save_item(it)
     return jsonify(it)
 

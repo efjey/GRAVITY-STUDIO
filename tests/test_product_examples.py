@@ -89,6 +89,7 @@ class ProductExamplesTests(unittest.TestCase):
             if path == 'wp/v2/media': return Response({'id':20})
             if path == 'wc/v3/products':
                 sent.append(kwargs['json']); return Response({'id':30})
+            if path == 'wc/v3/products/30': return Response(sent[0])
             return Response({})
         with patch.object(self.w,'wp',side_effect=fake_wp):
             r = self.client.post('/api/items/'+id+'/publish',json={})

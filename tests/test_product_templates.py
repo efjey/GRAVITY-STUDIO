@@ -1,7 +1,8 @@
 import json
 import unittest
 from unittest.mock import patch
-from product_templates import template_snapshot, make_plan, build_metadata, refresh_reference, seo_values
+from product_templates import (template_snapshot, make_plan, build_metadata, refresh_reference,
+                               seo_values, description_pattern, complete_details)
 from tests import test_product_examples as examples
 
 
@@ -28,6 +29,13 @@ def site_product():
 
 
 class TemplateTests(unittest.TestCase):
+    def test_description_patterns_and_outline_requirements(self):
+        self.assertEqual(description_pattern('<p><strong>Title</strong> text</p>')['tags'],
+                         {'p':1,'strong':1})
+        outline = [{'tag':'h2','text':'Section'}]*3
+        self.assertFalse(complete_details({'title':'Title','sections':[
+            {'heading':'One','paragraphs':['Text']}]},outline))
+
     def test_exact_shape_and_refresh(self):
         p = site_product()
         p['layout'] = template_snapshot(p)
@@ -85,6 +93,7 @@ class TemplateIntegrationTests(unittest.TestCase):
             if path == 'wp/v2/media': return examples.Response({'id':20})
             if path == 'wc/v3/products':
                 payloads.append(kwargs['json']); return examples.Response({'id':30})
+            if path == 'wc/v3/products/30': return examples.Response(payloads[0])
             return examples.Response({})
         with patch.object(self.w,'wp',side_effect=fake_wp):
             r = self.client.post('/api/items/'+id+'/publish')
@@ -98,3 +107,67 @@ class TemplateIntegrationTests(unittest.TestCase):
         self.assertEqual(meta['rank_math_title'],'New SEO')
         self.assertEqual(meta['file-size-faraz'],'3 GB')
         self.assertNotIn('old.example',json.dumps(payload))
+
+    def test_details_are_generated_in_acf_and_verified_after_save(self):
+        p = examples.product(15,'Forest landscape')
+        p['meta_data'] = [
+            {'key':'faraz_more_details','value':'<h1>Old</h1><h2>Introduction</h2><p>Old text</p>'},
+            {'key':'_faraz_more_details','value':'field_123abc'}]
+        self.scan([p])
+        id = self.upload()
+        structure = {'title':'عنوان تازه','sections':[
+            {'heading':'معرفی','paragraphs':['متن معرفی تازه']},
+            {'heading':'موضوعات','subsections':[{'heading':'موضوع اول','bullets':['تمرین'] }]}]}
+        responses = [
+            examples.Response({'choices':[{'message':{'content':json.dumps(
+                {'title':'Forest landscape','description':'<p>Intro</p>'})}}]}),
+            examples.Response({'choices':[{'message':{'content':json.dumps(
+                {'details_structure':structure})}}]})]
+        with patch.object(self.w.requests,'post',side_effect=responses) as ai:
+            r = self.client.post('/api/items/'+id+'/generate')
+        self.assertEqual(r.status_code,200,r.json)
+        self.assertEqual(ai.call_count,2)
+        self.assertEqual(r.json['description'],'<p>Intro</p>')
+        self.assertIn('<h1>عنوان تازه</h1>',r.json['product_meta']['faraz_more_details'])
+        self.assertEqual(r.json['product_meta']['_faraz_more_details'],'field_123abc')
+        sent = []; stored = {}
+        def fake_wp(s,method,path,**kwargs):
+            if method in ('POST','PUT') and path.startswith('wc/v3/products'):
+                sent.append(method); stored.update(kwargs['json']); return examples.Response({'id':30})
+            if method == 'GET' and path == 'wc/v3/products/30':
+                if len(sent) == 1: return examples.Response({'status':'draft','description':'','meta_data':[]})
+                return examples.Response({**stored,'status':'draft'})
+            return examples.Response({})
+        with patch.object(self.w,'wp',side_effect=fake_wp):
+            first = self.client.post('/api/items/'+id+'/publish')
+            self.assertEqual(first.status_code,400)
+            self.assertEqual(self.w.item(id)['product_id'],30)
+            second = self.client.post('/api/items/'+id+'/publish')
+        self.assertEqual(second.status_code,200,second.json)
+        self.assertEqual(sent,['POST','PUT'])
+
+    def test_external_reference_uses_new_link(self):
+        p = examples.product(20,'Forest landscape',kind='external')
+        p.update({'external_url':'https://old.example/file','button_text':'دانلود','meta_data':[]})
+        self.scan([p])
+        id = self.upload()
+        answer = {'title':'Forest landscape','description':'<p>New text</p>'}
+        with patch.object(self.w.requests,'post',return_value=examples.Response({
+            'choices':[{'message':{'content':json.dumps(answer)}}]})):
+            r = self.client.post('/api/items/'+id+'/generate')
+        self.assertEqual(r.status_code,200,r.json)
+        self.assertIn('external_url',r.json['template_missing'])
+        self.client.post('/api/items/'+id+'/edit',json={'download_url':'https://new.example/file'})
+        sent = []; stored = {}
+        def fake_wp(s,method,path,**kwargs):
+            if method == 'POST' and path == 'wc/v3/products':
+                stored.update(kwargs['json']); sent.append(stored.copy())
+                return examples.Response({'id':30})
+            if method == 'GET' and path == 'wc/v3/products/30': return examples.Response(stored)
+            return examples.Response({})
+        with patch.object(self.w,'wp',side_effect=fake_wp):
+            r = self.client.post('/api/items/'+id+'/publish')
+        self.assertEqual(r.status_code,200,r.json)
+        self.assertEqual(sent[0]['type'],'external')
+        self.assertEqual(sent[0]['external_url'],'https://new.example/file')
+        self.assertEqual(sent[0]['button_text'],'دانلود')

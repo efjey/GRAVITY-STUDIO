@@ -101,7 +101,7 @@ $('#fullBatch').onclick=()=>{
     let it=state.items.find(i=>i.id===id);if(!it||it.status==='published'){done++;continue;}
     try{
      for(const action of ['generate','render','transfer','publish']){
-      if(action==='generate'&&it.generated&&(!state.settings.use_product_examples||it.template_plan||it.task_fields))continue;
+      if(action==='generate'&&it.generated&&(!state.settings.use_product_examples||it.template_plan?.generation_revision===3))continue;
       if(action==='transfer'&&it.transferred)continue;
       $('#batchMessage').textContent=fa(done+1)+' از '+fa(ids.length)+' · '+actionNames[action]+' · '+it.filename;
       it=await api('/api/items/'+id+'/'+action,{});
@@ -118,6 +118,10 @@ function openEditor(id){
  $('#editPublishStatus').textContent='';$('#editPublishStatus').className='check-detail';
  $('#matchedExamples').textContent=it.example_warning||((it.example_matches||[]).length?'نمونه‌های استفاده‌شده: '+it.example_matches.map(p=>p.name).join('، '):'');
  const f=$('#editForm');for(const el of f.elements){if(!el.name)continue;let v=it[el.name];if(el.type==='checkbox'){el.checked=!!v;continue;}if(['extra','product_meta','template_values'].includes(el.name))v=JSON.stringify(v||{},null,2);else if(Array.isArray(v))v=v.join(el.name==='download_urls'?'\n':', ');el.value=v??'';}
+ $('#siteDetailsHtml').value=(it.product_meta||{}).faraz_more_details||'';
+ $('#siteDetailsBox').hidden=!(it.template_plan?.meta_keys||[]).includes('faraz_more_details');
+ $('#externalUrlBox').hidden=$('#externalButtonBox').hidden=it.template_plan?.product_type!=='external';
+ $('#editorProductType').textContent=it.template_plan?.product_type==='external'?'محصول خارجی':'محصول ساده';
  showVisual();renderEditorFields(it);renderEditorCategories(it);
  $('#editImage').src=appUrl('/files/'+(it.webp||it.original))+'?t='+Date.now();$('#editor').showModal();
  renderTemplateInputs(it);
@@ -156,6 +160,8 @@ function editorValues(){
  const data=formValues($('#editForm'));data.tags=data.tags.split(/[,،]/).map(s=>s.trim()).filter(Boolean);data.categories=data.categories.split(/[,،]/).map(s=>Number(s.trim())).filter(n=>Number.isInteger(n)&&n>0);
  try{data.extra=JSON.parse(data.extra||'{}');if(!data.extra||Array.isArray(data.extra)||typeof data.extra!=='object')throw Error();
   data.product_meta=JSON.parse(data.product_meta||'{}');if(!data.product_meta||Array.isArray(data.product_meta)||typeof data.product_meta!=='object')throw Error();
+  if(!$('#siteDetailsBox').hidden && ($('#siteDetailsHtml').value || 'faraz_more_details' in data.product_meta))
+   data.product_meta.faraz_more_details=$('#siteDetailsHtml').value;
   data.template_values=JSON.parse(data.template_values||'{}');if(!data.template_values||Array.isArray(data.template_values)||typeof data.template_values!=='object')throw Error();
   for(const el of $$('[data-template-key]')){if(el.value.trim())data.template_values[el.dataset.templateKey]=el.value.trim();}
   data.download_urls=data.download_urls.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);

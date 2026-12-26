@@ -15,13 +15,15 @@ function drawExamples(data){
  if(!scan){summary.className='empty';summary.textContent='هنوز اسکن انجام نشده است.';return;}
  summary.className='';
  const types=Object.entries(scan.type_counts||{}).map(([k,v])=>esc(k)+' · '+fa(v)).join(' | ');
- summary.innerHTML='<p>تعداد نمونه‌ها '+fa(scan.count)+' · محصولات ساده '+fa(scan.simple_count)+'</p>'+
-  '<p class="subtle" dir="auto">'+types+'</p><p class="subtle">نمونه‌های خوانده‌شده</p><ul>'+
+ const statuses=Object.entries(scan.status_counts||{}).map(([k,v])=>esc(k)+' · '+fa(v)).join(' | ');
+ summary.innerHTML='<p>تعداد نمونه‌ها '+fa(scan.count)+' · الگوهای قابل استفاده '+fa(scan.reference_count??scan.simple_count)+'</p>'+
+  '<p class="subtle" dir="auto">'+types+'</p><p class="subtle" dir="auto">'+statuses+'</p><p class="subtle">نمونه‌های خوانده‌شده</p><ul>'+
   (scan.sample_titles||[]).map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>'+
-  (scan.simple_count?'':'<p class="check-detail error">محصول ساده‌ای پیدا نشد. برای تولید فعلی نمونه‌های نوع ساده را اسکن کنید.</p>');
+  ((scan.reference_count??scan.simple_count)?'':'<p class="check-detail error">الگوی محصول ساده یا خارجی پیدا نشد.</p>');
  if(scan.version!==2)summary.innerHTML+='<p class="check-detail error">این اسکن قدیمی است. برای دریافت متاهای تو‌در‌تو و الگوی دقیق، دوباره اسکن کنید.</p>';
+ else if(scan.coverage!=='all_supported_types')summary.innerHTML+='<p class="check-detail error">برای پوشش کامل محصولات ساده و خارجی، اسکن را تکرار کنید.</p>';
  $('#exampleCoverageList').innerHTML=Object.entries(scan.field_counts||{}).sort(([a],[b])=>a.localeCompare(b))
-  .map(([k,v])=>'<div class="field-row"><span>'+esc(fieldLabels[k]||exampleFieldNames[k]||k)+'</span><small>'+fa(v)+' / '+fa(scan.simple_count)+'</small></div>').join('');
+  .map(([k,v])=>'<div class="field-row"><span>'+esc(fieldLabels[k]||exampleFieldNames[k]||k)+'</span><small>'+fa(v)+' / '+fa(scan.reference_count??scan.simple_count)+'</small></div>').join('');
  const fields=Object.fromEntries((scan.suggested_fields||[]).map(k=>[k,(fieldLabels[k]||exampleFieldNames[k]||k)+' · '+k+' ('+fa(scan.field_counts[k])+')']));
  const meta=Object.fromEntries(Object.entries(scan.meta_counts||{}).filter(([k])=>(scan.version===2||!data.default_meta_keys.includes(k)) && (scan.meta_keys||[]).includes(k)).map(([k,v])=>[k,k+' ('+fa(v)+')']));
  $('#exampleFields').innerHTML=exampleChecks('exampleField',fields)||'<p class="subtle">فیلدی شناسایی نشد.</p>';
@@ -38,6 +40,9 @@ async function loadExamples(){
  catch(e){$('#exampleProgress').textContent=e.message;}
 }
 $('.nav[data-view="examples"]').addEventListener('click',loadExamples);
+$('#scanAllProducts').onclick=()=>{
+ view('examples');$('#exampleLimit').value='0';$('#exampleStatus').value='any';$('#startExamples').click();
+};
 $('#startExamples').onclick=async()=>{
  if(exampleRunning)return;
  const limit=Number($('#exampleLimit').value);
@@ -51,7 +56,7 @@ $('#startExamples').onclick=async()=>{
   exampleScanId=scan.id;
   while(scan.status==='running'&&!exampleStop){
    scan=await api('/api/product-examples/scans/'+scan.id+'/next',{});
-   progress.textContent='خوانده شد '+fa(scan.count)+' محصول';
+   progress.textContent='خوانده شد '+fa(scan.count)+' محصول · صفحه '+fa(scan.page);
   }
   if(exampleStop&&scan.status==='running'){
    await api('/api/product-examples/scans/'+scan.id+'/cancel',{});progress.textContent='اسکن متوقف شد.';
@@ -79,7 +84,7 @@ let exampleChoices=[];
 function renderTemplateInputs(it){
  const missing=it.template_missing||[], keys=new Set();
  for(const key of missing){
-  if(['_faraz_custom_tabs_data','woodmart_wc_video_gallery','downloads','product_video_url'].includes(key))continue;
+  if(['_faraz_custom_tabs_data','woodmart_wc_video_gallery','downloads','product_video_url','external_url'].includes(key))continue;
   keys.add(key.startsWith('woodmart_wc_video_gallery.')?key.slice('woodmart_wc_video_gallery.'.length):key);
  }
  const box=$('#missingTemplateFields');
@@ -95,6 +100,9 @@ function showTemplateLayout(){
  const ref=exampleChoices.find(p=>String(p.id)===choice)||exampleChoices[0];
  const output=$('#templateLayout');
  if(!ref?.layout){output.textContent='';return;}
+ $('#siteDetailsBox').hidden=!(ref.layout.meta_keys||[]).includes('faraz_more_details');
+ $('#externalUrlBox').hidden=$('#externalButtonBox').hidden=ref.layout.product_type!=='external';
+ $('#editorProductType').textContent=ref.layout.product_type==='external'?'محصول خارجی':'محصول ساده';
  output.textContent='الگوی '+ref.name+' · فیلدها '+ref.layout.fields.join('، ')+' · متاها '+ref.layout.meta_keys.join('، ');
 }
 async function loadExampleChoices(id,selected){

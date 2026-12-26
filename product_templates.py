@@ -1,6 +1,9 @@
 """Build a per-product field layout from an actual WooCommerce example."""
 import re
+import html
+from collections import Counter
 from copy import deepcopy
+from html.parser import HTMLParser
 from urllib.parse import urlparse
 
 EXTRA_FIELDS = {
@@ -13,8 +16,9 @@ SEO_META = {'_yoast_wpseo_title','_yoast_wpseo_metadesc','rank_math_title','rank
 BASE_MAP = {'name':'title','description':'description','short_description':'short_description',
             'slug':'slug','categories':'categories','tags':'tags','regular_price':'regular_price'}
 STRUCTURED = {'_faraz_custom_tabs_data','woodmart_wc_video_gallery'}
+DETAILS_KEY = 'faraz_more_details'
 MANUAL_FIELDS = {'sku','stock_quantity','global_unique_id','brands','upsell_ids','cross_sell_ids'}
-CONDITIONAL_FIELDS = {'sale_price','download_limit','download_expiry'}
+CONDITIONAL_FIELDS = {'sale_price','download_limit','download_expiry','button_text'}
 SEO_KEYS = SEO_META | {'rank_math_focus_keyword','rank_math_primary_product_cat',
                        '_yoast_wpseo_focuskw'}
 COMPUTED = {'rank_math_seo_score','rank_math_contentai_score','rank_math_internal_links_processed',
@@ -59,6 +63,75 @@ def meta_map(product):
             if isinstance(m,dict) and m.get('key')}
 
 
+class HeadingOutline(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.headings, self.current = [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('h1','h2','h3','h4'):
+            self.current = [tag,'']
+
+    def handle_data(self, data):
+        if self.current: self.current[1] += data
+
+    def handle_endtag(self, tag):
+        if self.current and tag == self.current[0]:
+            self.headings.append({'tag':tag,'text':self.current[1].strip()[:180]})
+            self.current = None
+
+
+def details_outline(value):
+    parser = HeadingOutline()
+    if isinstance(value,str): parser.feed(value)
+    return parser.headings[:40]
+
+
+def description_pattern(value):
+    value = value if isinstance(value,str) else ''
+    return {'tags':dict(Counter(re.findall(r'<(p|strong|ul|li|h[1-4])(?=[ >])',value,re.I))),
+            'text_length':len(html.unescape(re.sub(r'<[^>]*>',' ',value)).strip())}
+
+
+def render_details(structure):
+    """Render the separate ACF details field from structured generated content."""
+    if not isinstance(structure,dict): return ''
+    title = structure.get('title')
+    sections = structure.get('sections')
+    if not isinstance(title,str) or not title.strip() or not isinstance(sections,list): return ''
+    def text(value):
+        return html.escape(str(value).strip()) if isinstance(value,str) else ''
+    def lines(value):
+        return value if isinstance(value,list) else [value] if isinstance(value,str) else []
+    def body(part, level):
+        if not isinstance(part,dict): return ''
+        out = []
+        heading = text(part.get('heading'))
+        if heading: out.append(f'<h{level}>{heading}</h{level}>')
+        for paragraph in lines(part.get('paragraphs')):
+            if text(paragraph): out.append('<p>'+text(paragraph)+'</p>')
+        bullets = [text(x) for x in lines(part.get('bullets')) if text(x)]
+        if bullets: out.append('<ul>'+''.join('<li>'+x+'</li>' for x in bullets)+'</ul>')
+        if level == 2:
+            for sub in part.get('subsections',[]) if isinstance(part.get('subsections'),list) else []:
+                out.append(body(sub,3))
+        return ''.join(out)
+    sections = [section for section in sections if isinstance(section,dict) and section.get('heading')]
+    if not sections or not any(section.get('paragraphs') or section.get('bullets') or
+                               section.get('subsections') for section in sections): return ''
+    content = ''.join(body(section,2) for section in sections[:20])
+    return '<div><h1>'+text(title)+'</h1>'+content+'</div>'
+
+
+def complete_details(structure, outline):
+    rendered = render_details(structure)
+    if not rendered: return ''
+    counts = {tag:sum(1 for row in outline if row.get('tag') == tag) for tag in ('h2','h3')}
+    if rendered.count('<h2>') < min(counts['h2'],6): return ''
+    if rendered.count('<h3>') < min(counts['h3'],3): return ''
+    return rendered
+
+
 def template_snapshot(product):
     meta = meta_map(product)
     keys = [k for k,v in meta.items() if usable_meta(k,v,meta)]
@@ -69,8 +142,11 @@ def template_snapshot(product):
     fields = sorted(set(fields) | {k for k in flags if isinstance(product.get(k),bool)})
     fields = sorted(set(fields) | {k for k in MANUAL_FIELDS | CONDITIONAL_FIELDS
                     if filled(product.get(k)) and (k not in ('download_limit','download_expiry') or product.get('downloadable'))})
+    if product.get('type') == 'external' and filled(product.get('external_url')):
+        fields = sorted(set(fields) | {'external_url'})
     return {'version':2,'fields':fields,'meta_keys':sorted(keys),
-            'meta':{k:meta[k] for k in keys},
+            'details_outline':details_outline(meta.get(DETAILS_KEY)),
+            'meta':{k:(None if k == DETAILS_KEY else meta[k]) for k in keys},
             'defaults':{k:product[k] for k in CONDITIONAL_FIELDS if k in fields}}
 
 
@@ -83,7 +159,8 @@ def make_plan(product, selected_meta=None):
     gallery_required = sorted({k for entry in entries if isinstance(entry,dict)
                                for k,v in entry.items() if filled(v) and k not in
                                ('video_type','upload_video_url','youtube_url','vimeo_url','product_video_url')})
-    return {'version':2,'reference_id':product.get('id'),'reference_name':product.get('name',''),
+    return {'version':2,'product_type':product.get('type') or 'simple',
+            'reference_id':product.get('id'),'reference_name':product.get('name',''),
             'fields':snap.get('fields',[]),'meta_keys':sorted(keys),
             'gallery_required':gallery_required if 'woodmart_wc_video_gallery' in keys else [],
             'defaults':snap.get('defaults',{}),
@@ -105,6 +182,11 @@ def product_field_values(plan, item):
         values[key] = [{'id':x} for x in value] if key == 'brands' and isinstance(value,list) else value
     for key,value in plan.get('defaults',{}).items():
         if key != 'sale_price' or plan.get('copy_price'): values[key] = value
+    if plan.get('product_type') == 'external':
+        url = item.get('external_url') or item.get('download_url') or overrides.get('external_url')
+        if valid_url(url): values['external_url'] = url
+        else: missing.append('external_url')
+        values['button_text'] = item.get('button_text') or values.get('button_text') or 'دانلود'
     return values, sorted(missing)
 
 
@@ -121,7 +203,7 @@ def prompt_fields(plan, reference):
     meta = (reference.get('layout') or {}).get('meta',{})
     out = {}
     for k,v in meta.items():
-        if k not in plan['meta_keys'] or companion(k,v) or k in STRUCTURED or k in SEO_KEYS: continue
+        if k not in plan['meta_keys'] or companion(k,v) or k in STRUCTURED or k in SEO_KEYS or k == DETAILS_KEY: continue
         if safe_static_key(k) or k in ('نام_تیم_شخص','رمز_فایل'): continue
         if k == 'faraz_more_details' and isinstance(v,str): out[k] = v[:1800]
         elif scalar_for_prompt(v): out[k] = v
@@ -226,7 +308,7 @@ def build_metadata(plan, reference, generated, item, seo_values):
         elif key in EVIDENCE_FIELDS and not re.search(EVIDENCE_FIELDS[key],str(item.get('filename','')),re.I):
             missing.append(key)
         elif key == 'faraz_more_details' and isinstance(generated.get(key),str) and filled(generated[key]) and not re.search(r'https?://',generated[key],re.I):
-            out[key] = generated[key][:16000]
+            out[key] = generated[key]
         elif key in generated and scalar_for_prompt(generated[key]) and filled(generated[key]):
             out[key] = generated[key]
         elif key in ('file_format','_file_format') and urls and urlparse(urls[0]).path.lower().endswith('.zip'):
@@ -274,6 +356,41 @@ def seo_values(item, categories):
     return {'rank_math_title':title,'rank_math_description':desc,'rank_math_focus_keyword':title,
             'rank_math_primary_product_cat':primary,'_yoast_wpseo_title':title,
             '_yoast_wpseo_metadesc':desc,'_yoast_wpseo_focuskw':title}
+
+
+def verify_descriptions(payload, product):
+    """Check the persisted descriptions and the fields sent to WooCommerce."""
+    def plain(value):
+        return ' '.join(html.unescape(re.sub(r'<[^>]*>',' ',str(value or ''))).split())
+    issues = []
+    expected = plain(payload.get('description'))
+    actual = plain(product.get('description'))
+    if expected and (not actual or expected[:120] not in actual or len(actual) < len(expected)*.85):
+        issues.append('description')
+    expected = plain(next((m.get('value') for m in payload.get('meta_data',[])
+                           if m.get('key') == DETAILS_KEY),''))
+    actual = plain(meta_map(product).get(DETAILS_KEY))
+    if expected and (not actual or expected[:120] not in actual or len(actual) < len(expected)*.85):
+        issues.append(DETAILS_KEY)
+    actual_meta = meta_map(product)
+    for entry in payload.get('meta_data',[]):
+        key, value = entry.get('key'), entry.get('value')
+        if key == DETAILS_KEY: continue
+        if key not in actual_meta:
+            issues.append(key)
+        elif isinstance(value,(str,int,float,bool)) and str(actual_meta[key]) != str(value):
+            issues.append(key)
+        elif isinstance(value,(list,dict)) and actual_meta[key] != value:
+            issues.append(key)
+    for key in ('name','short_description','slug','external_url','button_text'):
+        if key in payload and payload[key] and plain(payload[key]) != plain(product.get(key)):
+            issues.append(key)
+    for key in ('categories','tags'):
+        if key in payload:
+            expected_ids = {str(x.get('id')) for x in payload[key] if isinstance(x,dict)}
+            actual_ids = {str(x.get('id')) for x in product.get(key,[]) if isinstance(x,dict)}
+            if expected_ids != actual_ids: issues.append(key)
+    return list(dict.fromkeys(issues))
 
 
 def reference_by_id(products, id):

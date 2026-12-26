@@ -105,9 +105,9 @@
         <div class="panel">
           <h3>اسکن محصولات</h3>
           <div class="form-grid">
-            <label>حداکثر تعداد نمونه<input id="exampleLimit" type="number" min="0" value="100"><small class="subtle">برای همه محصولات عدد صفر را وارد کنید.</small></label>
-            <label>وضعیت محصولات<select id="exampleStatus"><option value="publish">منتشرشده</option><option value="draft">پیش‌نویس</option><option value="any">همه وضعیت‌ها</option></select></label>
-            <label class="wide">کلیدهای متای اختصاصی اضافی<input id="exampleMetaInput" dir="ltr" placeholder="_custom_field, custom_field"><small class="subtle">کلیدهای اختصاصی با پیشوند زیرخط را در صورت نیاز وارد کنید. کلیدهای عمومی خودکار شناسایی می‌شوند.</small></label>
+            <label>حداکثر تعداد نمونه<input id="exampleLimit" type="number" min="0" value="0"><small class="subtle">صفر همه صفحات «همه محصولات» را می‌خواند.</small></label>
+            <label>وضعیت محصولات<select id="exampleStatus"><option value="any">همه وضعیت‌ها</option><option value="publish">منتشرشده</option><option value="draft">پیش‌نویس</option></select></label>
+            <label class="wide">کلیدهای متای اختصاصی اضافی<input id="exampleMetaInput" dir="ltr" placeholder="_custom_field, custom_field"><small class="subtle">متاهای قابل خواندن خودکار شناسایی می‌شوند. در صورت نیاز کلیدهای دیگر را وارد کنید.</small></label>
           </div>
           <div class="toolbar"><button class="primary" id="startExamples">اسکن محصولات سایت</button><button class="secondary hidden" id="cancelExamples">توقف اسکن</button></div>
           <div id="exampleProgress" class="check-detail" role="status" aria-live="polite"></div>
@@ -157,6 +157,7 @@
       <section class="view hidden" id="diagnostics">
         <div class="page-head"><div><span class="overline">بررسی سرویس‌ها</span><h1>تست اتصال‌ها</h1><p>ابتدا تنظیمات اتصال را ذخیره کنید. هر مرحله را جداگانه یا همه را با هم بررسی کنید.</p></div><button class="primary" id="runChecks">تست همه مراحل</button></div>
         <div class="panel"><div id="checkSummary" class="check-detail" role="status" aria-live="polite"></div><div id="checkList"></div></div>
+        <div class="panel"><h3>بررسی محتوای سایت</h3><p class="subtle">همه صفحات محصولات ووکامرس خوانده می‌شوند و فیلدهای پر هر محصول ثبت می‌شوند.</p><button class="secondary" id="scanAllProducts">اسکن همه محصولات ووکامرس</button></div>
         <div class="panel"><h3>تست تولید واقعی OpenAI</h3><p class="subtle">این آزمون یک درخواست کوتاه تولید متن می‌فرستد و ممکن است هزینه داشته باشد.</p><button class="secondary" id="testAiGenerate">تست تولید متن</button><div id="aiGenerateResult" class="check-detail"></div></div>
         <p class="subtle">تست‌های معمول محصول یا فایل واقعی ایجاد نمی‌کنند. مجوز نوشتن و دسترسی به ZIP نهایی فقط هنگام اجرای واقعی مشخص می‌شود.</p>
       </section>
@@ -195,14 +196,20 @@
     <div class="product-main">
       <label class="title-label">نام محصول<input name="title" required placeholder="نام محصول"></label>
       <label class="title-label">نامک<input name="slug" dir="ltr"></label>
-      <div class="editor-box"><div class="box-title">توضیحات محصول <span class="text-tabs"><button type="button" class="tab active" id="visualTab">نمایش</button><button type="button" class="tab" id="htmlTab">HTML</button></span></div>
+      <div class="editor-box"><div class="box-title">توضیحات اصلی ووکامرس <span class="text-tabs"><button type="button" class="tab active" id="visualTab">نمایش</button><button type="button" class="tab" id="htmlTab">HTML</button></span></div>
         <div id="visualDescription" contenteditable="true" class="rich-text" role="textbox" aria-label="توضیحات محصول"></div>
         <textarea name="description" id="descriptionHtml" class="html-text hidden" rows="7" dir="auto"></textarea>
       </div>
-      <div class="editor-box"><div class="box-title">داده‌های محصول <span class="badge">محصول ساده</span></div>
+      <div class="editor-box" id="siteDetailsBox" hidden><div class="box-title">توضیحات تکمیلی سایت</div>
+        <p class="subtle">این متن در فیلد ACF با کلید faraz_more_details ذخیره می‌شود.</p>
+        <textarea id="siteDetailsHtml" rows="12" dir="auto" aria-label="توضیحات تکمیلی سایت"></textarea>
+      </div>
+      <div class="editor-box"><div class="box-title">داده‌های محصول <span class="badge" id="editorProductType">محصول ساده</span></div>
         <div class="product-data form-grid">
           <label>قیمت<input name="regular_price" inputmode="decimal"></label>
           <label>لینک دانلود<input name="download_url" dir="ltr"></label>
+          <label id="externalUrlBox" hidden>لینک محصول خارجی<input name="external_url" dir="ltr"></label>
+          <label id="externalButtonBox" hidden>متن دکمه محصول خارجی<input name="button_text"></label>
           <label>لینک ویدئوی محصول<input name="video_url" dir="ltr" placeholder="https://..."></label>
           <label class="wide">لینک‌های چندقسمتی، هر خط یک لینک<textarea name="download_urls" dir="ltr" rows="2"></textarea></label>
           <div class="wide" id="extraFields"></div>
