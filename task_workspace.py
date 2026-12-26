@@ -71,7 +71,7 @@ def register_tasks(app, db, item, save_item, settings, generate_content, render_
         if ai_fields:
             work = generate_content(s, work, task)
         result = {k:work.get(k,'') for k in BASE_FIELDS if k in fields}
-        if 'categories' in fields: result['categories'] = s.get('category_ids',[])
+        if 'categories' in fields: result['categories'] = work.get('categories',s.get('category_ids',[]))
         extras = {k:v for k,v in (work.get('extra') or {}).items() if 'extra:'+k in fields}
         if extras: result['extra'] = extras
         url = ''
@@ -112,6 +112,8 @@ def register_tasks(app, db, item, save_item, settings, generate_content, render_
         for k in BASE_FIELDS:
             it[k] = result.get(k, [] if k in ('tags','categories') else '')
         it['extra'] = result.get('extra',{})
+        for key in ('product_meta','example_matches','example_warning'):
+            it.pop(key, None)
         it['task_fields'] = task['fields']
         it['task_download_button'] = result.get('download_button')
         it['status'] = 'review'; it['generated'] = True

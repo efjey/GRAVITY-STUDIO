@@ -116,7 +116,8 @@ $('#fullBatch').onclick=()=>{
 function openEditor(id){
  editing=id;const it=state.items.find(i=>i.id===id);if(!it)return;
  $('#editPublishStatus').textContent='';$('#editPublishStatus').className='check-detail';
- const f=$('#editForm');for(const el of f.elements){if(!el.name)continue;let v=it[el.name];if(el.name==='extra')v=JSON.stringify(v||{},null,2);else if(Array.isArray(v))v=v.join(', ');el.value=v??'';}
+ $('#matchedExamples').textContent=it.example_warning||((it.example_matches||[]).length?'نمونه‌های استفاده‌شده: '+it.example_matches.map(p=>p.name).join('، '):'');
+ const f=$('#editForm');for(const el of f.elements){if(!el.name)continue;let v=it[el.name];if(['extra','product_meta'].includes(el.name))v=JSON.stringify(v||{},null,2);else if(Array.isArray(v))v=v.join(', ');el.value=v??'';}
  showVisual();renderEditorFields(it);renderEditorCategories(it);
  $('#editImage').src=appUrl('/files/'+(it.webp||it.original))+'?t='+Date.now();$('#editor').showModal();
 }
@@ -152,6 +153,7 @@ function renderEditorFields(it){
 function editorValues(){
  const data=formValues($('#editForm'));data.tags=data.tags.split(/[,،]/).map(s=>s.trim()).filter(Boolean);data.categories=data.categories.split(/[,،]/).map(s=>Number(s.trim())).filter(n=>Number.isInteger(n)&&n>0);
  try{data.extra=JSON.parse(data.extra||'{}');if(!data.extra||Array.isArray(data.extra)||typeof data.extra!=='object')throw Error();
+  data.product_meta=JSON.parse(data.product_meta||'{}');if(!data.product_meta||Array.isArray(data.product_meta)||typeof data.product_meta!=='object')throw Error();
   for(const el of $$('[data-extra]')){if(!el.value){delete data.extra[el.dataset.extra];continue;}let v=el.value;const t=el.dataset.type;if(t==='json')v=JSON.parse(v);else if(t==='boolean')v=v==='true';else if(t==='integer'||t==='number'){v=Number(v);if(!Number.isFinite(v))throw Error();}data.extra[el.dataset.extra]=v;}
  }catch{throw Error('مقدار فیلدهای تکمیلی یا JSON معتبر نیست.');}return data;
 }

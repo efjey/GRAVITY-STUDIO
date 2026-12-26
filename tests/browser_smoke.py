@@ -40,7 +40,18 @@ def main():
                 route.fulfill(status=200, content_type='application/json',
                     body=json.dumps({'status':'pass','detail':'آزمون محلی','milliseconds':1}))
                 return
-            mock = patch.object(workspace, 'wp', fake_wp) if path.endswith('/publish') else nullcontext()
+            def example_wp(*args, **kwargs):
+                response = MagicMock()
+                response.headers = {'X-WP-TotalPages':'1'}
+                response.json.return_value = [
+                    {'id':1,'name':'Forest landscape','slug':'forest-landscape','type':'simple',
+                     'categories':[{'id':4,'name':'Nature'}], 'virtual':True,
+                     'attributes':[{'name':'Format','options':['PNG']}],
+                     'meta_data':[{'key':'license_label','value':'Personal'}]}]
+                return response
+            mock = (patch.object(workspace, 'wp', fake_wp) if path.endswith('/publish') else
+                    patch.object(workspace, 'wp', example_wp) if '/api/product-examples/scans/' in path
+                    else nullcontext())
             with mock, app.test_client() as client:
                 response = client.open(path, method=req.method, data=req.post_data_buffer,
                     content_type=req.headers.get('content-type'))
@@ -49,10 +60,16 @@ def main():
         page.route('http://gravity.local/**', dispatch)
         page.goto('http://gravity.local/')
         page.wait_for_function("document.querySelector('#navCount').textContent !== '۰' || document.querySelector('#toast').className === ''")
-        page.screenshot(path='dashboard.png', full_page=True)
-        for view in ['queue', 'tasks', 'fields', 'files', 'connections', 'diagnostics', 'settings', 'home']:
+        page.screenshot(path=str(workspace.FILES.parent/'dashboard.png'), full_page=True)
+        for view in ['queue', 'tasks', 'fields', 'examples', 'files', 'connections', 'diagnostics', 'settings', 'home']:
             page.locator('[data-view="'+view+'"]').click()
             assert page.locator('#'+view).is_visible(), view
+        page.locator('[data-view="examples"]').click()
+        page.locator('#startExamples').click()
+        page.locator('#exampleConfigPanel').wait_for()
+        assert page.locator('.exampleField[value=attributes]').is_checked()
+        page.locator('#saveExamples').click()
+        page.wait_for_function("document.querySelector('#toast').textContent.includes('الگوی محصولات ذخیره')")
         page.locator('[data-view="diagnostics"]').click()
         page.locator('[data-stage="local"]').click()
         page.wait_for_function("document.querySelector('[data-stage=local]').parentElement.querySelector('.check-badge').classList.contains('pass')")

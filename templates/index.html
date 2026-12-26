@@ -20,6 +20,7 @@
       <button class="nav" data-view="queue"><span class="ico" data-icon="layers"></span>صف محصولات <b id="navCount">۰</b></button>
       <button class="nav" data-view="tasks"><span class="ico" data-icon="package"></span>تسک‌های محلی</button>
       <button class="nav" data-view="fields"><span class="ico" data-icon="sliders"></span>فیلدهای ووکامرس</button>
+      <button class="nav" data-view="examples"><span class="ico" data-icon="layers"></span>الگوی محصولات سایت</button>
       <button class="nav" data-view="files"><span class="ico" data-icon="folder"></span>مرورگر هاست</button>
       <div class="side-label second">پیکربندی</div>
       <button class="nav" data-view="connections"><span class="ico" data-icon="plug"></span>اتصال‌ها</button>
@@ -98,6 +99,29 @@
         <div class="panel" id="fieldPanel"><div class="empty">ابتدا اتصال ووکامرس را تنظیم کنید و سپس اسکن را اجرا کنید.</div></div>
         <div class="panel"><h3>دسته‌های محصول</h3><div id="categoryPanel" class="empty">دسته‌ها پس از اسکن نمایش داده می‌شوند.</div></div>
         <button class="primary" id="saveFields">ذخیره انتخاب‌ها</button>
+      </section>
+      <section class="view hidden" id="examples">
+        <div class="page-head"><div><span class="overline">یادگیری از ووکامرس</span><h1>الگوی محصولات سایت</h1><p>محصولات قبلی را بخوانید و مشخص کنید کدام فیلدها در محصولات جدید بر اساس نمونه‌های مشابه تکمیل شوند.</p></div></div>
+        <div class="panel">
+          <h3>اسکن محصولات</h3>
+          <div class="form-grid">
+            <label>حداکثر تعداد نمونه<input id="exampleLimit" type="number" min="0" value="100"><small class="subtle">برای همه محصولات عدد صفر را وارد کنید.</small></label>
+            <label>وضعیت محصولات<select id="exampleStatus"><option value="publish">منتشرشده</option><option value="draft">پیش‌نویس</option><option value="any">همه وضعیت‌ها</option></select></label>
+            <label class="wide">کلیدهای متای اختصاصی اضافی<input id="exampleMetaInput" dir="ltr" placeholder="_custom_field, custom_field"><small class="subtle">کلیدهای اختصاصی با پیشوند زیرخط را در صورت نیاز وارد کنید. کلیدهای عمومی خودکار شناسایی می‌شوند.</small></label>
+          </div>
+          <div class="toolbar"><button class="primary" id="startExamples">اسکن محصولات سایت</button><button class="secondary hidden" id="cancelExamples">توقف اسکن</button></div>
+          <div id="exampleProgress" class="check-detail" role="status" aria-live="polite"></div>
+        </div>
+        <div class="panel"><h3>نتیجه اسکن</h3><div id="exampleSummary" class="empty">هنوز اسکن انجام نشده است.</div><details id="exampleCoverage" hidden><summary>میزان تکمیل فیلدهای محصولات ساده</summary><div id="exampleCoverageList" class="task-fields"></div></details></div>
+        <div class="panel" id="exampleConfigPanel" hidden>
+          <h3>تنظیم الگوی تولید</h3>
+          <p class="subtle">نمونه‌های نزدیک به نام فایل برای ساخت متن و انتخاب دسته‌ها استفاده می‌شوند. متن نمونه‌های انتخابی برای تولید محتوا به OpenAI فرستاده می‌شود.</p>
+          <label class="check"><input id="exampleEnabled" type="checkbox"> استفاده از محصولات مشابه هنگام تولید محتوا</label>
+          <label class="check"><input id="examplePrice" type="checkbox"> استفاده از قیمت فقط وقتی نمونه‌ها قیمت یکسان دارند</label>
+          <h4>فیلدهای ووکامرس</h4><div id="exampleFields" class="task-fields"></div>
+          <h4>متای اختصاصی</h4><div id="exampleMeta" class="task-fields"></div>
+          <button class="primary" id="saveExamples">ذخیره الگو</button>
+        </div>
       </section>
       <section class="view hidden" id="files">
         <div class="page-head"><div><span class="overline">مدیریت فایل</span><h1>مرورگر هاست</h1><p>پوشه‌ها و فایل‌های هاست را مرور کنید.</p></div></div>
@@ -180,6 +204,8 @@
           <label>لینک دانلود<input name="download_url" dir="ltr"></label>
           <div class="wide" id="extraFields"></div>
           <label class="wide">فیلدهای تکمیلی (JSON)<textarea name="extra" dir="ltr" rows="3"></textarea></label>
+          <label class="wide">متای اختصاصی محصول (JSON)<textarea name="product_meta" dir="ltr" rows="3"></textarea></label>
+          <div class="wide"><button class="secondary" type="button" id="findExamples">نمایش محصولات مشابه سایت</button><div id="matchedExamples" class="check-detail" role="status"></div></div>
         </div>
       </div>
       <div class="editor-box"><div class="box-title">توضیحات کوتاه محصول</div><textarea name="short_description" rows="3"></textarea></div>
@@ -199,4 +225,5 @@
 <script>window.GRAVITY_BASE = {{ request.script_root|tojson }};</script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 <script src="{{ url_for('static', filename='tasks.js') }}"></script>
+<script src="{{ url_for('static', filename='examples.js') }}"></script>
 </body></html>

@@ -21,6 +21,6 @@ def temporary_workspace():
             finally:
                 conn.close()
         with db() as c:
-            c.executescript('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE items (id TEXT PRIMARY KEY, value TEXT); CREATE TABLE tasks (id TEXT PRIMARY KEY, value TEXT);')
+            c.executescript('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE items (id TEXT PRIMARY KEY, value TEXT); CREATE TABLE tasks (id TEXT PRIMARY KEY, value TEXT); CREATE TABLE example_scans (id TEXT PRIMARY KEY, value TEXT); CREATE TABLE example_products (scan_id TEXT, product_id INTEGER, value TEXT, PRIMARY KEY(scan_id, product_id));')
         with patch.object(workspace, 'db', db), patch.object(workspace, 'FILES', files):
             yield workspace
