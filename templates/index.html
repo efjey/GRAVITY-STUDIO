@@ -117,7 +117,8 @@
           <h3>تنظیم الگوی تولید</h3>
           <p class="subtle">نمونه‌های نزدیک به نام فایل برای ساخت متن و انتخاب دسته‌ها استفاده می‌شوند. متن نمونه‌های انتخابی برای تولید محتوا به OpenAI فرستاده می‌شود.</p>
           <label class="check"><input id="exampleEnabled" type="checkbox"> استفاده از محصولات مشابه هنگام تولید محتوا</label>
-          <label class="check"><input id="examplePrice" type="checkbox"> استفاده از قیمت فقط وقتی نمونه‌ها قیمت یکسان دارند</label>
+          <label class="check"><input id="examplePrice" type="checkbox"> استفاده از قیمت محصول مرجع</label>
+          <label class="check"><input id="exampleIncomplete" type="checkbox"> اجازه ساخت گروهی پیش‌نویس با فیلدهای ناقص</label>
           <h4>فیلدهای ووکامرس</h4><div id="exampleFields" class="task-fields"></div>
           <h4>متای اختصاصی</h4><div id="exampleMeta" class="task-fields"></div>
           <button class="primary" id="saveExamples">ذخیره الگو</button>
@@ -202,10 +203,17 @@
         <div class="product-data form-grid">
           <label>قیمت<input name="regular_price" inputmode="decimal"></label>
           <label>لینک دانلود<input name="download_url" dir="ltr"></label>
+          <label>لینک ویدئوی محصول<input name="video_url" dir="ltr" placeholder="https://..."></label>
+          <label class="wide">لینک‌های چندقسمتی، هر خط یک لینک<textarea name="download_urls" dir="ltr" rows="2"></textarea></label>
           <div class="wide" id="extraFields"></div>
           <label class="wide">فیلدهای تکمیلی (JSON)<textarea name="extra" dir="ltr" rows="3"></textarea></label>
           <label class="wide">متای اختصاصی محصول (JSON)<textarea name="product_meta" dir="ltr" rows="3"></textarea></label>
           <div class="wide"><button class="secondary" type="button" id="findExamples">نمایش محصولات مشابه سایت</button><div id="matchedExamples" class="check-detail" role="status"></div></div>
+          <label class="wide">محصول مرجع<select name="reference_product_id" id="referenceChoice"><option value="">انتخاب خودکار</option></select></label>
+          <div class="wide check-detail" id="templateLayout"></div>
+          <div class="wide form-grid" id="missingTemplateFields"></div>
+          <label class="wide">مقادیر تکمیلی فیلدهای مرجع (JSON)<textarea name="template_values" dir="ltr" rows="3" placeholder='{"کلید فیلد": "مقدار"}'></textarea></label>
+          <label class="check wide"><input name="allow_incomplete_template" type="checkbox"> اجازه ساخت پیش‌نویس با فیلدهای ناقص</label>
         </div>
       </div>
       <div class="editor-box"><div class="box-title">توضیحات کوتاه محصول</div><textarea name="short_description" rows="3"></textarea></div>

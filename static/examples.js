@@ -19,10 +19,11 @@ function drawExamples(data){
   '<p class="subtle" dir="auto">'+types+'</p><p class="subtle">نمونه‌های خوانده‌شده</p><ul>'+
   (scan.sample_titles||[]).map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>'+
   (scan.simple_count?'':'<p class="check-detail error">محصول ساده‌ای پیدا نشد. برای تولید فعلی نمونه‌های نوع ساده را اسکن کنید.</p>');
+ if(scan.version!==2)summary.innerHTML+='<p class="check-detail error">این اسکن قدیمی است. برای دریافت متاهای تو‌در‌تو و الگوی دقیق، دوباره اسکن کنید.</p>';
  $('#exampleCoverageList').innerHTML=Object.entries(scan.field_counts||{}).sort(([a],[b])=>a.localeCompare(b))
   .map(([k,v])=>'<div class="field-row"><span>'+esc(fieldLabels[k]||exampleFieldNames[k]||k)+'</span><small>'+fa(v)+' / '+fa(scan.simple_count)+'</small></div>').join('');
  const fields=Object.fromEntries((scan.suggested_fields||[]).map(k=>[k,(fieldLabels[k]||exampleFieldNames[k]||k)+' · '+k+' ('+fa(scan.field_counts[k])+')']));
- const meta=Object.fromEntries(Object.entries(scan.meta_counts||{}).filter(([k])=>!data.default_meta_keys.includes(k) && (scan.meta_keys||[]).includes(k)).map(([k,v])=>[k,k+' ('+fa(v)+')']));
+ const meta=Object.fromEntries(Object.entries(scan.meta_counts||{}).filter(([k])=>(scan.version===2||!data.default_meta_keys.includes(k)) && (scan.meta_keys||[]).includes(k)).map(([k,v])=>[k,k+' ('+fa(v)+')']));
  $('#exampleFields').innerHTML=exampleChecks('exampleField',fields)||'<p class="subtle">فیلدی شناسایی نشد.</p>';
  $('#exampleMeta').innerHTML=exampleChecks('exampleMeta',meta)||'<p class="subtle">متای قابل انتخاب پیدا نشد.</p>';
  const defaults=new Set(['attributes','virtual','weight','dimensions','shipping_class','tax_status','tax_class','catalog_visibility']);
@@ -30,6 +31,7 @@ function drawExamples(data){
  $$('.exampleMeta').forEach(el=>el.checked=data.configured&&data.meta_keys.includes(el.value));
  $('#exampleEnabled').checked=data.configured?data.enabled:true;
  $('#examplePrice').checked=!!data.copy_price;
+ $('#exampleIncomplete').checked=!!data.allow_incomplete;
 }
 async function loadExamples(){
  try{drawExamples(await api('/api/product-examples',undefined,'GET'));}
@@ -67,16 +69,47 @@ $('#startExamples').onclick=async()=>{
 $('#cancelExamples').onclick=()=>{exampleStop=true;$('#exampleProgress').textContent='پس از پایان صفحه فعلی متوقف می‌شود.';};
 $('#saveExamples').onclick=()=>run(async()=>{
  await api('/api/product-examples/config',{
-  enabled:$('#exampleEnabled').checked,copy_price:$('#examplePrice').checked,
+  enabled:$('#exampleEnabled').checked,copy_price:$('#examplePrice').checked,allow_incomplete:$('#exampleIncomplete').checked,
   field_keys:$$('.exampleField:checked').map(e=>e.value),
   meta_keys:$$('.exampleMeta:checked').map(e=>e.value)
  });
  await reload();await loadExamples();toast('الگوی محصولات ذخیره شد.');
 });
-$('#findExamples').onclick=async()=>{
- const output=$('#matchedExamples');output.textContent='در حال یافتن نمونه‌ها…';
+let exampleChoices=[];
+function renderTemplateInputs(it){
+ const missing=it.template_missing||[], keys=new Set();
+ for(const key of missing){
+  if(['_faraz_custom_tabs_data','woodmart_wc_video_gallery','downloads','product_video_url'].includes(key))continue;
+  keys.add(key.startsWith('woodmart_wc_video_gallery.')?key.slice('woodmart_wc_video_gallery.'.length):key);
+ }
+ const box=$('#missingTemplateFields');
+ box.innerHTML=missing.length?'<p class="wide check-detail error">مقادیر تکمیل‌نشده الگو را وارد کنید. برای تب دانلود و ویدئو از فیلدهای لینک بالا استفاده کنید.</p>':'';
+ for(const key of keys){
+  const label=document.createElement('label'), input=document.createElement('input');
+  label.textContent=key;input.dataset.templateKey=key;input.value=it.template_values?.[key]??'';
+  label.appendChild(input);box.appendChild(label);
+ }
+}
+function showTemplateLayout(){
+ const choice=$('#referenceChoice').value;
+ const ref=exampleChoices.find(p=>String(p.id)===choice)||exampleChoices[0];
+ const output=$('#templateLayout');
+ if(!ref?.layout){output.textContent='';return;}
+ output.textContent='الگوی '+ref.name+' · فیلدها '+ref.layout.fields.join('، ')+' · متاها '+ref.layout.meta_keys.join('، ');
+}
+async function loadExampleChoices(id,selected){
+ const output=$('#matchedExamples'),choice=$('#referenceChoice');
+ exampleChoices=[];choice.innerHTML='<option value="">انتخاب خودکار</option>';
+ $('#templateLayout').textContent='';
  try{
-  const result=await api('/api/product-examples/match/'+editing,undefined,'GET');
-  output.textContent=result.matches.length?result.matches.map(p=>p.name+' · '+fa(Math.round(p.score*100))+'٪').join(' | '):'محصول ساده‌ای پیدا نشد.';
- }catch(e){output.textContent=e.message;}
-};
+  const result=await api('/api/product-examples/match/'+id,undefined,'GET');
+  if(editing!==id)return;
+  exampleChoices=result.matches;
+  for(const p of exampleChoices){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name+' · '+fa(Math.round(p.score*100))+'٪';choice.appendChild(opt);}
+  choice.value=selected?String(selected):'';
+  output.textContent=exampleChoices.length?exampleChoices.map(p=>p.name+' · '+fa(Math.round(p.score*100))+'٪').join(' | '):'محصول ساده‌ای پیدا نشد.';
+  showTemplateLayout();
+ }catch(e){if(editing===id)output.textContent='';}
+}
+$('#referenceChoice').onchange=showTemplateLayout;
+$('#findExamples').onclick=()=>loadExampleChoices(editing,$('#referenceChoice').value);

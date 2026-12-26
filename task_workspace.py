@@ -112,7 +112,7 @@ def register_tasks(app, db, item, save_item, settings, generate_content, render_
         for k in BASE_FIELDS:
             it[k] = result.get(k, [] if k in ('tags','categories') else '')
         it['extra'] = result.get('extra',{})
-        for key in ('product_meta','example_matches','example_warning'):
+        for key in ('product_meta','example_matches','example_warning','template_plan','template_reference','template_missing'):
             it.pop(key, None)
         it['task_fields'] = task['fields']
         it['task_download_button'] = result.get('download_button')

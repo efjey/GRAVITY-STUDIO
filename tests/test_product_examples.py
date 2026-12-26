@@ -72,7 +72,7 @@ class ProductExamplesTests(unittest.TestCase):
         result = {'title':'Forest landscape','description':'<p>New</p>','slug':'forest-landscape',
                   'tags':[], 'seo_title':'Forest','seo_description':'Description',
                   'extra':{'attributes':[{'name':'Format','options':['PNG','invented']}],
-                           'virtual':False}, 'product_meta':{'license_label':'Personal'}}
+                           'virtual':False}, 'product_meta':{'license_label':'Personal','_custom_note':'Sample'}}
         with patch.object(self.w.requests,'post',return_value=Response({
             'choices':[{'message':{'content':json.dumps(result)}}]})) as ai:
             r = self.client.post('/api/items/'+id+'/generate',json={})
