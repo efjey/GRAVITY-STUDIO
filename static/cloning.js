@@ -34,8 +34,8 @@ function renderTemplateInputs(it){
  const missing=it.template_missing||[], box=$('#missingTemplateFields');
  box.replaceChildren();
  if(!missing.length)return;
- const message=document.createElement('p');message.className='wide check-detail error';
- message.textContent='فیلدهای تکمیل‌نشده را وارد کنید. برای دانلود و ویدئو از فیلدهای لینک استفاده کنید.';
+ const message=document.createElement('p');message.className='wide check-detail';
+ message.textContent='این فیلدها مقدار ندارند و ثبت پیش‌نویس را متوقف نمی‌کنند، مگر اینکه الزام تکمیل را فعال کنید. در صورت داشتن اطلاعات، آن‌ها را وارد کنید.';
  box.appendChild(message);
  for(const key of new Set(missing)){
   if(['_faraz_custom_tabs_data','woodmart_wc_video_gallery','downloads','product_video_url','external_url'].includes(key))continue;

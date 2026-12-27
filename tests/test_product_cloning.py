@@ -103,6 +103,52 @@ class CloneTests(unittest.TestCase):
             self.woo.fail_reset=False
             self.assertEqual(self.client.post('/api/items/'+self.id+'/clone').status_code,200)
         self.assertEqual(self.woo.copies,1)
+    def test_incomplete_fields_allow_draft_but_strict_mode_blocks(self):
+        from product_templates import make_plan, build_metadata
+        with patch.object(self.w,'wp',self.woo):
+            r=self.client.post('/api/items/'+self.id+'/clone')
+            self.assertEqual(r.status_code,200)
+            it=self.w.item(self.id)
+            it['filename']='لیوان برای فتوشاپ.png'
+            plan=make_plan(it['clone_reference'])
+            plan['generation_revision']=4
+            plan['meta_keys']=sorted(set(plan['meta_keys']) | {
+                'file-size-faraz','product_video_url','woodmart_wc_video_gallery',
+                'نسخه_پلاگین','رمز_فایل','نرم_افزار','file_format'})
+            it.update(template_plan=plan,template_reference={'layout':{'meta':{}}},
+                      title='لیوان فتوشاپ',description='<p>New description</p>',
+                      product_meta={'faraz_more_details':'<p>New details</p>'})
+            self.w.save_item(it)
+            strict=self.client.post('/api/items/'+self.id+'/edit',json={'require_complete_template':True})
+            self.assertEqual(strict.status_code,200)
+            self.assertEqual(self.client.post('/api/items/'+self.id+'/publish').status_code,400)
+            self.client.post('/api/items/'+self.id+'/edit',json={'require_complete_template':False})
+            r=self.client.post('/api/items/'+self.id+'/publish')
+            self.assertEqual(r.status_code,200,r.json)
+            self.assertIn('product_video_url',r.json['template_missing'])
+            self.assertIn('downloads',r.json['template_missing'])
+            self.assertFalse(self.woo.products[101]['downloadable'])
+        meta,missing=build_metadata({'meta_keys':['نرم_افزار','file_format','رمز_فایل']},
+            {},{}, {'filename':'لیوان برای فتوشاپ.png','transferred':True}, {})
+        self.assertEqual(meta['نرم_افزار'],'Adobe Photoshop')
+        self.assertEqual(meta['file_format'],'zip')
+        self.assertEqual(missing,['رمز_فایل'])
+    def test_trashed_copy_requires_explicit_restore(self):
+        from product_templates import make_plan
+        with patch.object(self.w,'wp',self.woo):
+            self.assertEqual(self.client.post('/api/items/'+self.id+'/clone').status_code,200)
+            it=self.w.item(self.id)
+            plan=make_plan(it['clone_reference']);plan['generation_revision']=4
+            it.update(template_plan=plan,product_meta={'faraz_more_details':'<p>New</p>'})
+            self.w.save_item(it)
+            self.woo.products[101]['status']='trash'
+            self.assertEqual(self.client.post('/api/items/'+self.id+'/publish').status_code,400)
+            self.assertEqual(self.w.item(self.id)['remote_status'],'trash')
+            self.assertEqual(self.woo.products[101]['status'],'trash')
+            r=self.client.post('/api/items/'+self.id+'/restore-draft')
+            self.assertEqual(r.status_code,200,r.json)
+            self.assertEqual(self.woo.products[101]['status'],'draft')
+            self.assertEqual(self.woo.copies,1)
     def test_existing_copy_preserves_plugin_values_and_clears_duplicate_content(self):
         self.woo.fail_reset=True
         with patch.object(self.w,'wp',self.woo):

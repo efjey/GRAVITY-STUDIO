@@ -222,6 +222,24 @@ def clone_item(id):
     it = prepare_clone(settings(), item(id), wp, save_item, claim_clone, product_media)
     return jsonify(it)
 
+@app.post('/api/items/<id>/restore-draft')
+def restore_draft(id):
+    s = settings(); it = item(id)
+    copy_id = it.get('clone_id')
+    if not copy_id or copy_id != it.get('product_id') or copy_id == (it.get('clone_reference') or {}).get('id'):
+        raise ValueError('شناسه نسخه تکثیرشده معتبر نیست.')
+    if it.get('wp_site') != s.get('wp_url'):
+        raise ValueError('سایت این محصول با سایت تنظیم‌شده یکسان نیست.')
+    path = f'wc/v3/products/{int(copy_id)}'
+    current = read_product(wp,s,path)
+    if current.get('status') != 'trash':
+        raise ValueError('این نسخه در زباله‌دان نیست.')
+    wp(s,'POST',path,json={'status':'draft'})
+    if read_product(wp,s,path).get('status') != 'draft':
+        raise ValueError('بازیابی پیش‌نویس تأیید نشد.')
+    it.update(remote_status='draft',status='review'); save_item(it)
+    return jsonify(it)
+
 @app.post('/api/upload')
 def upload():
     result = []
@@ -315,7 +333,7 @@ def render(id):
 def edit(id):
     it = item(id)
     allowed = {'title','description','short_description','slug','seo_title','seo_description','tags','categories','regular_price','download_url','extra','product_meta',
-               'reference_product_id','template_values','video_url','download_urls','allow_incomplete_template',
+               'reference_product_id','template_values','video_url','download_urls','allow_incomplete_template','require_complete_template',
                'external_url','button_text'}
     it.update({k:v for k,v in (request.get_json() or {}).items() if k in allowed})
     it['status'] = 'review'
@@ -650,15 +668,13 @@ def publish(id):
             seo_values(it,it.get('categories',[])))
         template_values, missing_fields = product_field_values(plan,it)
         missing.extend(missing_fields)
-        if plan.get('product_type') == 'external' and 'external_url' in missing_fields:
-            raise ValueError('لینک محصول خارجی را در پیش‌نمایش وارد کنید.')
         if DETAILS_KEY in plan['meta_keys'] and not template_meta.get(DETAILS_KEY):
             raise ValueError('توضیحات تکمیلی سایت خالی است. محتوا را دوباره تولید کنید.')
         if plan.get('flags',{}).get('downloadable') and not (it.get('download_url') or it.get('download_urls')):
             missing.append('downloads')
-        if missing and not it.get('allow_incomplete_template'):
+        if missing and it.get('require_complete_template'):
             raise ValueError('فیلدهای الگو هنوز مقدار ندارند: '+', '.join(missing)+
-                             ' . در پیش‌نمایش تکمیل کنید یا ثبت پیش‌نویس ناقص را انتخاب کنید.')
+                             ' . در پیش‌نمایش تکمیل کنید یا الزام تکمیل همه فیلدها را بردارید.')
         it['template_missing'] = missing
     if not it.get('title'): raise ValueError('نام محصول لازم است.')
     if it.get('wp_site') and it['wp_site'] != s.get('wp_url'):
@@ -666,6 +682,9 @@ def publish(id):
     if it.get('product_id'):
         existing = read_product(wp,s,f'wc/v3/products/{it["product_id"]}')
         if existing.get('status') != 'draft':
+            it['remote_status'] = existing.get('status'); save_item(it)
+            if existing.get('status') == 'trash':
+                raise ValueError('نسخه تکثیرشده در زباله‌دان است. برای بازیابی، در صف محصولات اقدام کنید.')
             raise ValueError('محصول در وردپرس دیگر پیش‌نویس نیست. وضعیت آن را در وردپرس بررسی کنید.')
     for field in s.get('wp_schema', []):
         key = field['key']
@@ -697,7 +716,9 @@ def publish(id):
         payload['type'] = plan.get('product_type','simple')
         for key in ('description','short_description','slug','categories','tags','regular_price','images'):
             if key not in fields: payload.pop(key,None)
-        if 'downloadable' in fields: payload['downloadable'] = bool(plan.get('flags',{}).get('downloadable'))
+        if 'downloadable' in fields:
+            has_download = bool(it.get('download_url') or it.get('download_urls'))
+            payload['downloadable'] = bool(plan.get('flags',{}).get('downloadable') and has_download)
         if 'virtual' in fields: payload['virtual'] = bool(plan.get('flags',{}).get('virtual'))
         if plan.get('flags',{}).get('downloadable'):
             urls = it.get('download_urls') or [it.get('download_url','')]
@@ -722,7 +743,7 @@ def publish(id):
             it['verification_issues'] = issues; it['status'] = 'review'; save_item(it)
             raise ValueError(f'پیش‌نویس {product["id"]} ساخته شد، اما ذخیره این فیلدها تأیید نشد: '+', '.join(issues))
         it.pop('verification_issues',None)
-    it['status'] = 'published'; save_item(it)
+    it['status'] = 'published'; it['remote_status'] = 'draft'; save_item(it)
     return jsonify(it)
 
 register_tasks(app, lambda: db(), item, save_item, settings, generate_content, render_webp, lambda: FILES, DATA, validate_url)

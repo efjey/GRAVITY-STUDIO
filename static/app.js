@@ -84,6 +84,19 @@ function renderQueue(){
  $('#queueList').innerHTML=rows.length?rows.map(i=>'<div class="queue-row"><input type="checkbox" class="pick" data-id="'+i.id+'" '+(selected.has(i.id)?'checked':'')+'><img class="thumb" src="'+appUrl('/files/'+esc(i.webp||i.original))+'" alt=""><div class="row-info"><strong>'+esc(i.title)+'</strong><small dir="auto">'+esc(i.filename)+'</small></div><span class="badge">'+esc(statusNames[i.status]||i.status)+'</span><button class="secondary edit" data-id="'+i.id+'">بازبینی</button><button class="secondary remove" data-id="'+i.id+'" aria-label="حذف">×</button></div>').join(''):'<div class="empty">محصولی در صف نیست. تصاویر را اضافه کنید.</div>';
  $$('.queue-row').forEach((row,index)=>{
   const it=rows[index];
+  if(it.status==='published' && it.template_missing?.length){
+   const note=document.createElement('small');note.className='subtle';
+   note.textContent=fa(it.template_missing.length)+' فیلد تکمیل‌نشده';
+   row.querySelector('.row-info').appendChild(note);
+  }
+  if(it.remote_status==='trash' && it.clone_id){
+   const restore=document.createElement('button');restore.className='secondary';restore.textContent='بازیابی پیش‌نویس';
+   restore.onclick=()=>{
+    if(!confirm('نسخه '+it.clone_id+' از زباله‌دان وردپرس به پیش‌نویس برگردد؟'))return;
+    run(async()=>{await api('/api/items/'+it.id+'/restore-draft',{});await reload();toast('پیش‌نویس بازیابی شد.');});
+   };
+   row.insertBefore(restore,row.querySelector('.remove'));
+  }
   if(!it.clone_ready && (!it.product_id || it.clone_id)){
    const button=document.createElement('button');button.className='secondary';button.textContent=it.clone_id?'ادامه تکثیر':'تکثیر';
    button.onclick=()=>run(async()=>{
@@ -136,7 +149,8 @@ $('#fullBatch').onclick=()=>{
     done++;
    }
   }finally{$('#batchProgress').classList.add('hidden');await reload();}
-  toast(fa(done-failed.length)+' پردازش شد، '+fa(failed.length)+' ناموفق'+(stopRequested?' · متوقف شد':'')+(failed.length?' · '+failed[0]:''),!!failed.length);
+  const incomplete=[...selected].filter(id=>state.items.find(i=>i.id===id&&i.status==='published'&&i.template_missing?.length)).length;
+  toast(fa(done-failed.length)+' پردازش شد، '+fa(failed.length)+' ناموفق'+(incomplete?' · '+fa(incomplete)+' پیش‌نویس دارای فیلد تکمیل‌نشده':'')+(stopRequested?' · متوقف شد':'')+(failed.length?' · '+failed[0]:''),!!failed.length);
  });
 };
 function openEditor(id){
@@ -211,9 +225,10 @@ $('#editPublish').onclick=()=>{
    await api('/api/items/'+editing+'/edit',data);
    const result=await api('/api/items/'+editing+'/publish',{});
    $('#editor').close();await reload();view('queue');
-   toast('پیش‌نویس وردپرس ثبت شد. شناسه: '+result.product_id);
+   toast('پیش‌نویس وردپرس ثبت شد. شناسه: '+result.product_id+(result.template_missing?.length?' · '+fa(result.template_missing.length)+' فیلد تکمیل‌نشده':''));
   }catch(e){
    status.className='check-detail error';status.textContent='ارسال انجام نشد. '+e.message;
+   await reload();
    throw e;
   }finally{button.disabled=false;button.textContent=label;}
  });

@@ -38,6 +38,18 @@ EVIDENCE_FIELDS = {
     'orginal-language-faraz': r'(?:انگلیسی|فارسی|english|persian|farsi)',
     'subtitle-faraz': r'(?:زیرنویس|subtitle)',
 }
+SOFTWARE_NAMES = (
+    (r'فتوشاپ|photoshop', 'Adobe Photoshop'),
+    (r'ایلاستریتور|illustrator', 'Adobe Illustrator'),
+    (r'افتر[\s‌_-]*افکت|after[\s_-]*effects', 'Adobe After Effects'),
+    (r'پریمیر|premiere(?:[\s_-]*pro)?', 'Adobe Premiere Pro'),
+    (r'بلندر|\bblender\b', 'Blender'),
+    (r'فیگما|\bfigma\b', 'Figma'),
+)
+
+
+def filename_software(filename):
+    return next((name for pattern,name in SOFTWARE_NAMES if re.search(pattern,str(filename or ''),re.I)), '')
 
 
 def filled(value):
@@ -296,14 +308,18 @@ def build_metadata(plan, reference, generated, item, seo_values):
             else: missing.append(key)
         elif key in SEO_KEYS:
             missing.append(key)
+        elif key in ('file_format','_file_format') and item.get('transferred'):
+            out[key] = 'zip'
+        elif key in ('file_format','_file_format') and urls and urlparse(urls[0]).path.lower().rsplit('.',1)[-1] in ('zip','rar','7z'):
+            out[key] = urlparse(urls[0]).path.lower().rsplit('.',1)[-1]
+        elif key == 'نرم_افزار' and filename_software(item.get('filename')):
+            out[key] = filename_software(item.get('filename'))
         elif key in overrides and overrides[key] is not None and filled(overrides[key]):
             out[key] = deepcopy(overrides[key])
         elif safe_static_key(key):
             out[key] = deepcopy(value)
         elif key == 'رمز_فایل':
             missing.append(key)
-        elif key == 'file_format' and urls and urlparse(urls[0]).path.lower().rsplit('.',1)[-1] in ('zip','rar','7z'):
-            out[key] = urlparse(urls[0]).path.lower().rsplit('.',1)[-1]
         elif key in EVIDENCE_FIELDS and not re.search(EVIDENCE_FIELDS[key],str(item.get('filename','')),re.I):
             missing.append(key)
         elif key == 'faraz_more_details' and isinstance(generated.get(key),str) and filled(generated[key]) and not re.search(r'https?://',generated[key],re.I):
