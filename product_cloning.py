@@ -2,10 +2,15 @@
 import re
 import unicodedata
 import html
+import time
 from pathlib import Path
 
-from product_templates import (template_snapshot, companion, safe_static_key)
-from product_templates import EXTRA_FIELDS
+from product_templates import (template_snapshot, companion, safe_static_key, usable_meta, filled)
+
+
+def read_product(wp, s, path):
+    # Read-after-write checks must receive the current edit representation.
+    return wp(s,'GET',path,params={'context':'edit','_':str(time.time_ns())}).json()
 
 
 def words(value):
@@ -17,7 +22,7 @@ def words(value):
 def candidates(s, wp, query='', preferred=0):
     """Read a small live result set, without building a catalog index."""
     if preferred:
-        p = wp(s, 'GET', f'wc/v3/products/{int(preferred)}').json()
+        p = read_product(wp,s,f'wc/v3/products/{int(preferred)}')
         if p.get('type') not in ('simple', 'external') or p.get('status') != 'publish':
             raise ValueError('محصول الگو باید منتشرشده و از نوع ساده یا خارجی باشد.')
         return [p]
@@ -52,11 +57,19 @@ def snapshot(product):
 def clear_payload(product, title, media_id):
     """Remove inherited content from the copy while retaining presentation and ACF keys."""
     meta = []
+    all_meta = {entry.get('key'):entry.get('value') for entry in product.get('meta_data') or []
+                if isinstance(entry,dict) and entry.get('key')}
     for entry in product.get('meta_data') or []:
+        if not isinstance(entry,dict): continue
         key, value = entry.get('key',''), entry.get('value')
-        if not key or companion(key,value) or safe_static_key(key):
+        if not key or companion(key,value) or safe_static_key(key) or not usable_meta(key,value,all_meta):
             continue
-        meta.append({'key':key,'value':None})
+        # WooCommerce can ignore null values. Empty values are writable, and
+        # the copy's own metadata ID distinguishes repeated keys.
+        empty = [] if isinstance(value,list) else {} if isinstance(value,dict) else ''
+        update = {'key':key,'value':empty}
+        if entry.get('id'): update['id'] = entry['id']
+        meta.append(update)
     payload = {'status':'draft','name':title,'slug':'','description':'','short_description':'',
                'images':[{'id':media_id}],'categories':[],'tags':[],'attributes':[],'default_attributes':[],
                'regular_price':'','sale_price':'','sku':'','downloads':[],
@@ -66,6 +79,37 @@ def clear_payload(product, title, media_id):
         payload.update(external_url='',button_text='دانلود')
     if meta: payload['meta_data'] = meta
     return payload
+
+
+def write_draft(wp, s, path, payload):
+    """Save core fields and metadata separately, checking Woo's returned values."""
+    current = read_product(wp,s,path)
+    if current.get('status') != 'draft':
+        raise ValueError('نسخه تکثیرشده دیگر پیش‌نویس نیست.')
+    core = {k:v for k,v in payload.items() if k != 'meta_data'}
+    essential_keys = {'name','status','description','short_description','slug','images'}
+    essential = {k:v for k,v in core.items() if k in essential_keys}
+    rest = {k:v for k,v in core.items() if k not in essential_keys}
+    if essential: wp(s,'POST',path,json=essential)
+    if rest: wp(s,'POST',path,json=rest)
+    entries = payload.get('meta_data') or []
+    known = {m.get('key'):m.get('id') for m in current.get('meta_data',[]) if isinstance(m,dict)}
+    entries = [{**entry, **({'id':known[entry['key']]} if not entry.get('id') and known.get(entry['key']) else {})}
+               for entry in entries if isinstance(entry,dict) and entry.get('key')]
+    def matches(product, entry):
+        rows = product.get('meta_data') or []
+        found = next((m for m in reversed(rows) if isinstance(m,dict) and
+                     (m.get('id') == entry['id'] if entry.get('id') else m.get('key') == entry['key'])),None)
+        if not found: return False
+        actual, expected = found.get('value'), entry.get('value')
+        return actual == expected or (not filled(actual) and not filled(expected))
+    for offset in range(0,len(entries),5):
+        batch = entries[offset:offset+5]
+        result = wp(s,'POST',path,json={'meta_data':batch}).json()
+        for entry in batch:
+            if not matches(result,entry):
+                result = wp(s,'POST',path,json={'meta_data':[entry]}).json()
+    return read_product(wp,s,path)
 
 
 def image_query(it):
@@ -127,7 +171,7 @@ def prepare_clone(s, it, wp, save_item, claim_clone, media, source_id=None):
         if not rows: raise ValueError('محصول منتشرشده ساده یا خارجی برای تکثیر پیدا نشد.')
         source = rows[0]
         # Fetch the complete product, including its currently exposed metadata.
-        source = wp(s,'GET',f'wc/v3/products/{int(source["id"])}').json()
+        source = read_product(wp,s,f'wc/v3/products/{int(source["id"])}')
         if source.get('type') not in ('simple','external') or source.get('status') != 'publish':
             raise ValueError('محصول الگو باید منتشرشده و از نوع ساده یا خارجی باشد.')
         for key in ('template_plan','template_reference','template_values','template_missing',
@@ -156,17 +200,16 @@ def prepare_clone(s, it, wp, save_item, claim_clone, media, source_id=None):
         it.update(clone_id=copy_id,product_id=copy_id,clone_state='resetting')
         save_item(it)
     copy_id = int(it['clone_id'])
-    current = wp(s,'GET',f'wc/v3/products/{copy_id}').json()
+    current = read_product(wp,s,f'wc/v3/products/{copy_id}')
     if current.get('status') != 'draft':
         raise ValueError('نسخه تکثیرشده دیگر پیش‌نویس نیست. وضعیت آن را در وردپرس بررسی کنید.')
     title = image_query(it) or 'محصول جدید'
     media_id = media(s,it)
     reset = clear_payload(current,title,media_id)
-    wp(s,'PUT',f'wc/v3/products/{copy_id}',json=reset)
-    stored = wp(s,'GET',f'wc/v3/products/{copy_id}').json()
+    stored = write_draft(wp,s,f'wc/v3/products/{copy_id}',reset)
     cleared = {m['key'] for m in reset.get('meta_data',[])}
-    remaining = [m.get('key') for m in stored.get('meta_data',[])
-                 if m.get('key') in cleared and m.get('value') not in (None,'',[],{})]
+    remaining = sorted({m.get('key') for m in stored.get('meta_data',[])
+                        if isinstance(m,dict) and m.get('key') in cleared and filled(m.get('value'))})
     image_ids = [x.get('id') for x in stored.get('images',[])]
     if stored.get('status') != 'draft' or stored.get('description') or stored.get('short_description') or image_ids != [media_id] or remaining:
         raise ValueError(f'پاک‌سازی نسخه {copy_id} تأیید نشد. فیلدهای باقی‌مانده: '+', '.join(remaining))

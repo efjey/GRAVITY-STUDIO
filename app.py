@@ -20,7 +20,7 @@ from flask import Flask, jsonify, request, send_file, send_from_directory, rende
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from task_workspace import BASE_FIELDS, register_tasks
 from product_cloning import (prepare_clone, candidates, clone_context, reference_context,
-                             restrict_attributes)
+                             restrict_attributes, write_draft, read_product)
 from product_templates import SEO_META, EXTRA_FIELDS
 from product_templates import (BASE_MAP, SEO_KEYS, make_plan, prompt_fields, build_metadata,
                                seo_values, refresh_reference, product_field_values, DETAILS_KEY,
@@ -512,7 +512,7 @@ def sync_generated_draft(s,it):
     if copy_id == int((it.get('clone_reference') or {}).get('id') or 0):
         raise ValueError('شناسه نسخه تکثیرشده معتبر نیست.')
     path = f'wc/v3/products/{copy_id}'
-    if wp(s,'GET',path).json().get('status') != 'draft':
+    if read_product(wp,s,path).get('status') != 'draft':
         raise ValueError('نسخه تکثیرشده دیگر پیش‌نویس نیست.')
     values = {**(it.get('product_meta') or {}), **(it.get('template_values') or {})}
     meta, _ = build_metadata(plan,it.get('template_reference') or {},{},
@@ -528,8 +528,7 @@ def sync_generated_draft(s,it):
     if meta: payload['meta_data'] = [{'key':k,'value':v} for k,v in meta.items()]
     if s.get('wp_user') and s.get('wp_password'):
         payload['images'] = [{'id':product_media(s,it)}]
-    wp(s,'PUT',path,json=payload)
-    stored = wp(s,'GET',path).json()
+    stored = write_draft(wp,s,path,payload)
     issues = verify_descriptions(payload,stored)
     if issues:
         it['verification_issues'] = issues; save_item(it)
@@ -665,7 +664,7 @@ def publish(id):
     if it.get('wp_site') and it['wp_site'] != s.get('wp_url'):
         raise ValueError('این محصول به سایت دیگری متصل است. برای سایت جدید تصویر را دوباره وارد کنید.')
     if it.get('product_id'):
-        existing = wp(s,'GET',f'wc/v3/products/{it["product_id"]}').json()
+        existing = read_product(wp,s,f'wc/v3/products/{it["product_id"]}')
         if existing.get('status') != 'draft':
             raise ValueError('محصول در وردپرس دیگر پیش‌نویس نیست. وضعیت آن را در وردپرس بررسی کنید.')
     for field in s.get('wp_schema', []):
@@ -712,14 +711,13 @@ def publish(id):
         label = html.escape(it['task_download_button'].get('label') or 'دانلود')
         payload['description'] = payload.get('description','') + f'<p><a class="button" href="{link}">{label}</a></p>'
     if meta: payload['meta_data'] = meta
-    product = wp(s,'PUT',f'wc/v3/products/{it["clone_id"]}',json=payload).json()
+    product = write_draft(wp,s,f'wc/v3/products/{it["clone_id"]}',payload)
     it['product_id'] = product['id']; it['wp_site'] = s['wp_url']
     it['preview_url'] = s['wp_url'] + '/?post_type=product&p=' + str(product['id']) + '&preview=true'
     if plan:
         # Save the ID before checking so a retry updates this draft.
         save_item(it)
-        stored = wp(s,'GET',f'wc/v3/products/{product["id"]}').json()
-        issues = verify_descriptions(payload,stored)
+        issues = verify_descriptions(payload,product)
         if issues:
             it['verification_issues'] = issues; it['status'] = 'review'; save_item(it)
             raise ValueError(f'پیش‌نویس {product["id"]} ساخته شد، اما ذخیره این فیلدها تأیید نشد: '+', '.join(issues))

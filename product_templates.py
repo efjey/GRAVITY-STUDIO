@@ -22,7 +22,8 @@ CONDITIONAL_FIELDS = {'sale_price','download_limit','download_expiry','button_te
 SEO_KEYS = SEO_META | {'rank_math_focus_keyword','rank_math_primary_product_cat',
                        '_yoast_wpseo_focuskw'}
 COMPUTED = {'rank_math_seo_score','rank_math_contentai_score','rank_math_internal_links_processed',
-            'wd_page_css_files','_setup-guid','_alternative-content-mode','_faraz_custom_tabs_data_count'}
+            'wd_page_css_files','_setup-guid','_alternative-content-mode','_faraz_custom_tabs_data_count',
+            'woodmart_fbt_bundles_id','_yith_wcmbs_credits'}
 THEME_DEFAULTS = {'_woodmart_main_layout','_woodmart_product_design','_woodmart_sidebar_width',
                   '_woodmart_custom_sidebar','_woodmart_single_product_style','_woodmart_thums_position',
                   '_woodmart_extra_position','_woodmart_product_custom_tab_content_type',
@@ -152,7 +153,8 @@ def template_snapshot(product):
 
 def make_plan(product, selected_meta=None):
     snap = product.get('layout') or {}
-    keys = set(snap.get('meta_keys',[]))
+    keys = {k for k in snap.get('meta_keys',[]) if k not in COMPUTED
+            and not k.startswith(('_wp_', '_edit_', '_transient_'))}
     if selected_meta is not None: keys &= set(selected_meta)
     gallery = snap.get('meta',{}).get('woodmart_wc_video_gallery') or {}
     entries = gallery.values() if isinstance(gallery,dict) else []

@@ -84,9 +84,15 @@ function renderQueue(){
  $('#queueList').innerHTML=rows.length?rows.map(i=>'<div class="queue-row"><input type="checkbox" class="pick" data-id="'+i.id+'" '+(selected.has(i.id)?'checked':'')+'><img class="thumb" src="'+appUrl('/files/'+esc(i.webp||i.original))+'" alt=""><div class="row-info"><strong>'+esc(i.title)+'</strong><small dir="auto">'+esc(i.filename)+'</small></div><span class="badge">'+esc(statusNames[i.status]||i.status)+'</span><button class="secondary edit" data-id="'+i.id+'">بازبینی</button><button class="secondary remove" data-id="'+i.id+'" aria-label="حذف">×</button></div>').join(''):'<div class="empty">محصولی در صف نیست. تصاویر را اضافه کنید.</div>';
  $$('.queue-row').forEach((row,index)=>{
   const it=rows[index];
-  if(!it.clone_ready && !it.product_id){
-   const button=document.createElement('button');button.className='secondary';button.textContent='تکثیر';
-   button.onclick=()=>run(async()=>{await api('/api/items/'+it.id+'/clone',{});await reload();toast('پیش‌نویس تکثیر شد.');});
+  if(!it.clone_ready && (!it.product_id || it.clone_id)){
+   const button=document.createElement('button');button.className='secondary';button.textContent=it.clone_id?'ادامه تکثیر':'تکثیر';
+   button.onclick=()=>run(async()=>{
+    try{
+     await api('/api/items/'+it.id+'/clone',{});
+     if(state.configured.ai)await api('/api/items/'+it.id+'/generate',{});
+     toast('پیش‌نویس آماده شد.');
+    }finally{await reload();}
+   });
    row.insertBefore(button,row.querySelector('.remove'));
   }
   if(it.preview_url&&/^https?:\/\//i.test(it.preview_url)){

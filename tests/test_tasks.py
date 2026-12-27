@@ -55,7 +55,8 @@ class TaskTests(unittest.TestCase):
         with patch.object(self.w,'wp',woo):
             r=self.client.post('/api/items/'+self.id+'/publish')
         self.assertEqual(r.status_code,200,r.json)
-        payload=next(k['json'] for m,p,k in reversed(woo.calls) if m=='PUT' and p=='wc/v3/products/101')
+        payload=next(k['json'] for m,p,k in reversed(woo.calls) if m in ('PUT','POST')
+                     and p=='wc/v3/products/101' and 'description' in k.get('json',{}))
         self.assertNotIn('regular_price',payload)
         self.assertNotIn('categories',payload)
         self.assertIn('دانلود',payload['description'])

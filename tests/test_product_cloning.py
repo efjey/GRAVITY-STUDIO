@@ -44,14 +44,17 @@ class WooStore:
             return response([] if method=='GET' else {'id':7,'name':kwargs['json']['name']})
         if path.startswith('wc/v3/products/'):
             p=self.products[int(path.rsplit('/',1)[1])]
-            if method == 'PUT':
+            if method in ('PUT','POST'):
                 if self.fail_reset: raise ValueError('خطای آزمایشی')
                 data=copy.deepcopy(kwargs['json'])
-                meta={m['key']:m['value'] for m in p.get('meta_data',[])}
+                meta=p.setdefault('meta_data',[])
                 for entry in data.pop('meta_data',[]):
-                    if entry['value'] is None: meta.pop(entry['key'],None)
-                    else: meta[entry['key']]=entry['value']
-                p.update(data); p['meta_data']=[{'key':k,'value':v} for k,v in meta.items()]
+                    if entry['value'] is None: continue
+                    match=next((m for m in meta if (m.get('id') == entry['id'] if entry.get('id')
+                               else m['key'] == entry['key'])),None)
+                    if match is None: meta.append(copy.deepcopy(entry))
+                    else: match['value']=entry['value']
+                p.update(data)
             return response(p)
         raise AssertionError((method,path))
 
@@ -100,6 +103,26 @@ class CloneTests(unittest.TestCase):
             self.woo.fail_reset=False
             self.assertEqual(self.client.post('/api/items/'+self.id+'/clone').status_code,200)
         self.assertEqual(self.woo.copies,1)
+    def test_existing_copy_preserves_plugin_values_and_clears_duplicate_content(self):
+        self.woo.fail_reset=True
+        with patch.object(self.w,'wp',self.woo):
+            self.assertEqual(self.client.post('/api/items/'+self.id+'/clone').status_code,400)
+            copy_product=self.woo.products[101]
+            copy_product['meta_data'] += [
+                {'id':1000+i,'key':'rank_math_internal_links_processed','value':'1'} for i in range(25)]
+            copy_product['meta_data'] += [
+                {'id':2001,'key':'custom_content','value':'old first'},
+                {'id':2002,'key':'custom_content','value':'old second'},
+                {'id':2003,'key':'_wp_old_date','value':'2024-01-01'}]
+            self.woo.fail_reset=False
+            r=self.client.post('/api/items/'+self.id+'/clone')
+            self.assertEqual(r.status_code,200,r.json)
+        meta=self.woo.products[101]['meta_data']
+        self.assertEqual(sum(m['key']=='rank_math_internal_links_processed' for m in meta),25)
+        self.assertEqual([m['value'] for m in meta if m['key']=='custom_content'],['',''])
+        self.assertEqual(next(m['value'] for m in meta if m['key']=='_wp_old_date'),'2024-01-01')
+        self.assertEqual(self.woo.copies,1)
+        self.assertEqual(self.woo.products[10],self.woo.source)
     def test_uncertain_duplicate_is_not_repeated(self):
         def failing(s,method,path,**kwargs):
             if path.endswith('/duplicate'):
@@ -110,6 +133,33 @@ class CloneTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/items/'+self.id+'/clone').status_code,400)
             self.assertEqual(self.client.post('/api/items/'+self.id+'/clone').status_code,400)
         self.assertEqual(self.woo.copies,1)
+    def test_readback_requests_current_edit_view(self):
+        from product_cloning import read_product
+        calls=[]
+        def cached(s,method,path,**kwargs):
+            calls.append(kwargs.get('params',{}))
+            r=MagicMock()
+            r.json.return_value={'id':101,'name':'fresh' if calls[-1].get('_') else 'old'}
+            return r
+        self.assertEqual(read_product(cached,{},'wc/v3/products/101')['name'],'fresh')
+        self.assertEqual(read_product(cached,{},'wc/v3/products/101')['name'],'fresh')
+        self.assertEqual(calls[0]['context'],'edit')
+        self.assertNotEqual(calls[0]['_'],calls[1]['_'])
+    def test_metadata_batch_falls_back_to_individual_updates(self):
+        from product_cloning import write_draft
+        self.woo.products[101]=copy.deepcopy(self.woo.products[10])
+        self.woo.products[101].update(id=101,status='draft')
+        def partial(s,method,path,**kwargs):
+            entries=kwargs.get('json',{}).get('meta_data',[])
+            if method=='POST' and len(entries)>1:
+                return self.woo(s,'GET',path)
+            return self.woo(s,method,path,**kwargs)
+        result=write_draft(partial,{},'wc/v3/products/101',{'name':'New','meta_data':[
+            {'key':'rank_math_title','value':'New title'},
+            {'key':'rank_math_description','value':'New description'}]})
+        meta={m['key']:m['value'] for m in result['meta_data']}
+        self.assertEqual(meta['rank_math_title'],'New title')
+        self.assertEqual(meta['rank_math_description'],'New description')
     def test_explicit_rejection_can_retry(self):
         def failing(s,method,path,**kwargs):
             if path.endswith('/duplicate'): raise self.w.WooResponseError(400,'درخواست رد شد')
