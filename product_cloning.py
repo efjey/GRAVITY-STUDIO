@@ -132,9 +132,8 @@ def clone_context(it, s):
 def reference_context(matches, unused):
     result = []
     for _,p in matches[:1]:
-        row = {k:p[k] for k in ('name','description','short_description','categories','tags','attributes') if k in p}
-        for key in ('description','short_description'):
-            if isinstance(row.get(key),str): row[key] = row[key][:3500]
+        row = {k:bool(p.get(k)) for k in ('description','short_description','categories','tags') if k in p}
+        row['attribute_names'] = [a.get('name') for a in p.get('attributes',[]) if isinstance(a,dict)]
         result.append(row)
     return result
 

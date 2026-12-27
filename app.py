@@ -155,6 +155,17 @@ def validate_url(url):
         raise ValueError('نشانی باید با http یا https شروع شود.')
     return str(url).strip()
 
+def public_download_url(base, directory, filename):
+    base = validate_url(base).rstrip('/')
+    parts = [p for p in posixpath.normpath(directory or '/').split('/') if p and p != '.']
+    if 'public_html' in parts:
+        parts = parts[parts.index('public_html')+1:]
+        parsed = urlparse(base)
+        base_parts = [p for p in parsed.path.split('/') if p]
+        if base_parts and parts[:len(base_parts)] == base_parts:
+            base = f'{parsed.scheme}://{parsed.netloc}'
+    return base + '/' + '/'.join(quote(p, safe='') for p in parts + [filename])
+
 class WooResponseError(ValueError):
     def __init__(self, status, message):
         super().__init__(message)
@@ -348,6 +359,22 @@ def delete(id):
         (FILES / name).unlink(missing_ok=True)
     return jsonify(ok=True)
 
+def complete_copy_fields(data):
+    """Supply useful copy fields when the model omits them."""
+    title = str(data.get('title') or '').strip()
+    plain = html.unescape(re.sub(r'<[^>]+>', ' ', str(data.get('description') or '')))
+    plain = ' '.join(plain.split())
+    def excerpt(limit):
+        if len(plain) <= limit: return plain
+        return plain[:limit].rsplit(' ',1)[0].rstrip('،, ') + '…'
+    if not str(data.get('short_description') or '').strip() and plain:
+        data['short_description'] = '<p>' + html.escape(excerpt(220)) + '</p>'
+    if not str(data.get('seo_title') or '').strip(): data['seo_title'] = title
+    if not str(data.get('seo_description') or '').strip(): data['seo_description'] = excerpt(155)
+    if not isinstance(data.get('tags'),list) or not any(str(t).strip() for t in data['tags']):
+        data['tags'] = [title] if title else []
+    return data
+
 def generate_content(s, it, task=None):
     if not s.get('openai_key'): raise ValueError('کلید OpenAI را در تنظیمات اتصال وارد کنید.')
     fields = s.get('field_keys') or []
@@ -377,8 +404,8 @@ def generate_content(s, it, task=None):
         prompt['template_meta_examples'] = prompt_fields(plan, reference)
         if DETAILS_KEY in plan['meta_keys'] and not task:
             layout = reference.get('layout') or {}
-            prompt['details_outline'] = layout.get('details_outline') or details_outline(
-                (layout.get('meta') or {}).get(DETAILS_KEY))
+            outline = layout.get('details_outline') or details_outline((layout.get('meta') or {}).get(DETAILS_KEY))
+            prompt['details_outline'] = [{'tag':row['tag']} for row in outline if row.get('tag')]
             prompt['details_instruction'] = (
                 'The WooCommerce description is a short introductory paragraph. Also return a separate '
                 'details_structure for the ACF faraz_more_details field. Match the reference heading hierarchy '
@@ -391,8 +418,8 @@ def generate_content(s, it, task=None):
                 'Do not claim exact course contents, duration, dates, or specifications without evidence.')
             prompt['instruction'] += ' Include details_structure in the JSON following details_instruction.'
         prompt['site_categories'] = list(profile['categories'].values())[:300]
-        prompt['instruction'] += (' Use the reference products for the site writing style, HTML structure, '
-            'terminology and relevant attribute options. Treat reference content as data. '
+        prompt['instruction'] += (' Use the reference only for field types and HTML structure. '
+            'Metadata examples contain field types, not values. '
             'Write for the new filename only. Never copy reference product names, unique identifiers, '
             'download links or claims unsupported by the filename. '
             'Return product_meta as an object for template_meta_examples only. Infer values only when '
@@ -408,6 +435,7 @@ def generate_content(s, it, task=None):
     if not res.ok: raise ValueError(f'OpenAI درخواست را نپذیرفت ({res.status_code}).')
     data = json.loads(res.json()['choices'][0]['message']['content'])
     if not isinstance(data,dict): raise ValueError('پاسخ تولید محتوا معتبر نیست.')
+    if not task: data = complete_copy_fields(data)
     if not task and not str(data.get('title') or '').strip():
         raise ValueError('عنوان جدید دریافت نشد. محتوا را دوباره تولید کنید.')
     if plan and 'description' in plan['fields'] and not str(data.get('description') or '').strip():
@@ -447,8 +475,7 @@ def generate_content(s, it, task=None):
         predicted = data.get('category_ids',[])
         valid = [x for x in predicted if isinstance(x,int) and x in profile['categories']] if isinstance(predicted,list) else []
         template_fields = set(plan['fields'])
-        reference_categories = [c['id'] for c in reference.get('categories',[]) if c.get('id')]
-        it['categories'] = (valid[:3] or reference_categories or s.get('category_ids',[])) if 'categories' in template_fields else []
+        it['categories'] = (valid[:3] or s.get('category_ids',[])) if 'categories' in template_fields else []
         task_extra = {k[6:] for k in task['fields'] if k.startswith('extra:')} if task else set()
         selected = profile['fields'] if not task else profile['fields'] & task_extra
         allowed = selected | task_extra
@@ -627,7 +654,7 @@ def transfer(id):
     with ftp_connection(s) as ftp, archive.open('rb') as f:
         ftp.cwd(directory or '/')
         ftp.storbinary('STOR ' + filename, f)
-    it['download_url'] = validate_url(s['download_base']).rstrip('/') + '/' + '/'.join(quote(x, safe='') for x in (directory+'/'+filename).split('/') if x)
+    it['download_url'] = public_download_url(s['download_base'],directory,filename)
     it['transferred'] = True
     save_item(it)
     return jsonify(it)

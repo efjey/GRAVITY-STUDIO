@@ -219,8 +219,7 @@ def prompt_fields(plan, reference):
     for k,v in meta.items():
         if k not in plan['meta_keys'] or companion(k,v) or k in STRUCTURED or k in SEO_KEYS or k == DETAILS_KEY: continue
         if safe_static_key(k) or k in ('نام_تیم_شخص','رمز_فایل'): continue
-        if k == 'faraz_more_details' and isinstance(v,str): out[k] = v[:1800]
-        elif scalar_for_prompt(v): out[k] = v
+        if scalar_for_prompt(v): out[k] = type(v).__name__
     return out
 
 
@@ -312,10 +311,10 @@ def build_metadata(plan, reference, generated, item, seo_values):
             out[key] = 'zip'
         elif key in ('file_format','_file_format') and urls and urlparse(urls[0]).path.lower().rsplit('.',1)[-1] in ('zip','rar','7z'):
             out[key] = urlparse(urls[0]).path.lower().rsplit('.',1)[-1]
-        elif key == 'نرم_افزار' and filename_software(item.get('filename')):
-            out[key] = filename_software(item.get('filename'))
         elif key in overrides and overrides[key] is not None and filled(overrides[key]):
             out[key] = deepcopy(overrides[key])
+        elif key == 'نرم_افزار' and filename_software(item.get('filename')):
+            out[key] = filename_software(item.get('filename'))
         elif safe_static_key(key):
             out[key] = deepcopy(value)
         elif key == 'رمز_فایل':

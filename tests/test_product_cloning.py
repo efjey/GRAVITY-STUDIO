@@ -191,6 +191,15 @@ class CloneTests(unittest.TestCase):
         self.assertEqual(read_product(cached,{},'wc/v3/products/101')['name'],'fresh')
         self.assertEqual(calls[0]['context'],'edit')
         self.assertNotEqual(calls[0]['_'],calls[1]['_'])
+    def test_reference_content_is_not_in_generation_context(self):
+        from product_cloning import reference_context
+        from product_templates import prompt_fields
+        ref={'name':'Unrelated course','description':'Nuke source text',
+             'layout':{'meta':{'software':'Nuke','faraz_more_details':'Nuke article'},
+                       'meta_keys':['software','faraz_more_details']}}
+        context=reference_context([(1,ref)],set())
+        fields=prompt_fields({'meta_keys':ref['layout']['meta_keys']},ref)
+        self.assertNotIn('Nuke',json.dumps([context,fields]))
     def test_metadata_batch_falls_back_to_individual_updates(self):
         from product_cloning import write_draft
         self.woo.products[101]=copy.deepcopy(self.woo.products[10])

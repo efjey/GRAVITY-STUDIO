@@ -67,6 +67,17 @@ class WorkspaceTests(unittest.TestCase):
         with zipfile.ZipFile(self.w.FILES / (id+'.zip')) as z:
             self.assertEqual(z.read('sample.png'), image_bytes())
         ftp.storbinary.assert_called_once()
+    def test_public_download_path_and_copy_fallback(self):
+        self.assertEqual(self.w.public_download_url('https://gravitydl.ir',
+            '/public_html/packages/downloads/Laerning/test','example.zip'),
+            'https://gravitydl.ir/packages/downloads/Laerning/test/example.zip')
+        self.assertEqual(self.w.public_download_url('https://gravitydl.ir/packages',
+            '/public_html/packages/downloads','example.zip'),
+            'https://gravitydl.ir/packages/downloads/example.zip')
+        data=self.w.complete_copy_fields({'title':'محصول','description':'<p>توضیح محصول</p>'})
+        self.assertIn('توضیح محصول',data['short_description'])
+        self.assertEqual(data['seo_title'],'محصول')
+        self.assertEqual(data['tags'],['محصول'])
     def test_publish_requires_a_clone(self):
         id = self.upload()
         self.client.post('/api/settings', json={'wp_url':'https://example.com'})
