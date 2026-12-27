@@ -1,0 +1,176 @@
+"""Create a WooCommerce draft from one live product and prepare its replacement."""
+import re
+import unicodedata
+import html
+from pathlib import Path
+
+from product_templates import (template_snapshot, companion, safe_static_key)
+from product_templates import EXTRA_FIELDS
+
+
+def words(value):
+    value = unicodedata.normalize('NFKC', html.unescape(str(value or '')))
+    value = value.translate(str.maketrans('يىك', 'ییک')).casefold()
+    return set(re.findall(r'\w+', value.replace('_', ' ').replace('-', ' ')))
+
+
+def candidates(s, wp, query='', preferred=0):
+    """Read a small live result set, without building a catalog index."""
+    if preferred:
+        p = wp(s, 'GET', f'wc/v3/products/{int(preferred)}').json()
+        if p.get('type') not in ('simple', 'external') or p.get('status') != 'publish':
+            raise ValueError('محصول الگو باید منتشرشده و از نوع ساده یا خارجی باشد.')
+        return [p]
+    query = str(query or '').strip()
+    params = {'status':'publish', 'per_page':30, 'orderby':'date', 'order':'desc'}
+    rows = wp(s, 'GET', 'wc/v3/products', params={**params, **({'search':query} if query else {})}).json()
+    if not any(p.get('type') in ('simple','external') for p in rows) and query:
+        rows = wp(s, 'GET', 'wc/v3/products', params=params).json()
+    rows = [p for p in rows if p.get('type') in ('simple','external') and p.get('status') == 'publish']
+    wanted = words(query)
+    cats = set(map(int,s.get('category_ids') or []))
+    def score(p):
+        names = words(p.get('name')) | words(p.get('slug'))
+        return (len(wanted & names) / max(1,len(wanted | names)),
+                bool(cats & {int(c['id']) for c in p.get('categories',[]) if c.get('id')}), p.get('id',0))
+    return sorted(rows, key=score, reverse=True)
+
+
+def snapshot(product):
+    keys = ('id','name','slug','type','description','short_description','categories','tags',
+            'attributes','default_attributes','virtual','downloadable','regular_price','sale_price',
+            'weight','dimensions','shipping_class','tax_status','tax_class','stock_status',
+            'manage_stock','sold_individually','reviews_allowed','catalog_visibility','featured',
+            'purchase_note','menu_order','backorders','low_stock_amount',
+            'external_url','button_text','sku','stock_quantity','global_unique_id',
+            'brands','upsell_ids','cross_sell_ids','download_limit','download_expiry')
+    ref = {k:product[k] for k in keys if k in product}
+    ref['layout'] = template_snapshot(product)
+    return ref
+
+
+def clear_payload(product, title, media_id):
+    """Remove inherited content from the copy while retaining presentation and ACF keys."""
+    meta = []
+    for entry in product.get('meta_data') or []:
+        key, value = entry.get('key',''), entry.get('value')
+        if not key or companion(key,value) or safe_static_key(key):
+            continue
+        meta.append({'key':key,'value':None})
+    payload = {'status':'draft','name':title,'slug':'','description':'','short_description':'',
+               'images':[{'id':media_id}],'categories':[],'tags':[],'attributes':[],'default_attributes':[],
+               'regular_price':'','sale_price':'','sku':'','downloads':[],
+               'virtual':False,'downloadable':False,'manage_stock':False,'stock_quantity':None,
+               'upsell_ids':[],'cross_sell_ids':[],'purchase_note':''}
+    if product.get('type') == 'external':
+        payload.update(external_url='',button_text='دانلود')
+    if meta: payload['meta_data'] = meta
+    return payload
+
+
+def image_query(it):
+    return Path(str(it.get('filename') or '')).stem.replace('_',' ').replace('-',' ').strip()
+
+
+def clone_context(it, s):
+    reference = it.get('clone_reference')
+    if not reference: return None
+    fields = set((reference.get('layout') or {}).get('fields', []))
+    categories = {int(c['id']):c for c in s.get('wp_categories',[]) if c.get('id')}
+    for c in reference.get('categories',[]):
+        if c.get('id'): categories[int(c['id'])] = c
+    return {'matches':[(1.0,reference)], 'related':[(1.0,reference)],
+            'reference':reference, 'fields':fields,
+            'meta_keys':set((reference.get('layout') or {}).get('meta_keys',[])),
+            'categories':categories}
+
+
+def reference_context(matches, unused):
+    result = []
+    for _,p in matches[:1]:
+        row = {k:p[k] for k in ('name','description','short_description','categories','tags','attributes') if k in p}
+        for key in ('description','short_description'):
+            if isinstance(row.get(key),str): row[key] = row[key][:3500]
+        result.append(row)
+    return result
+
+
+def restrict_attributes(values, matches):
+    """Keep generated options only for attribute names present in the template."""
+    known = {str(a.get('name') or a.get('id')) for _,p in matches
+             for a in p.get('attributes',[]) if isinstance(a,dict)}
+    return [{k:a[k] for k in ('id','name','position','visible','variation','options') if k in a}
+            for a in values if isinstance(a,dict) and str(a.get('name') or a.get('id')) in known
+            and a.get('options')] if isinstance(values,list) else []
+
+
+def prepare_clone(s, it, wp, save_item, claim_clone, media, source_id=None):
+    """Persist the new ID before clearing the copy so retries reuse the same draft."""
+    if not s.get('wp_url') or not s.get('consumer_key') or not s.get('consumer_secret'):
+        raise ValueError('ابتدا اتصال ووکامرس را تنظیم کنید.')
+    if not s.get('wp_user') or not s.get('wp_password'):
+        raise ValueError('برای جایگزینی تصویر، اتصال رسانه وردپرس را نیز تنظیم کنید.')
+    if it.get('wp_site') and it['wp_site'] != s['wp_url']:
+        raise ValueError('این محصول به سایت دیگری متصل است. تصویر را برای سایت جدید دوباره وارد کنید.')
+    if it.get('clone_ready') and it.get('product_id'):
+        return it
+    if it.get('product_id') and not it.get('clone_id'):
+        raise ValueError('این مورد قبلاً در وردپرس ساخته شده است. برای تکثیر تازه تصویر را دوباره وارد کنید.')
+    if it.get('clone_state') == 'duplicating' and not it.get('clone_id'):
+        raise ValueError('نتیجه تکثیر قبلی نامشخص است. پیش‌نویس‌های وردپرس را بررسی کنید و تصویر را دوباره وارد کنید.')
+    if not it.get('clone_id'):
+        preferred = source_id or s.get('clone_source_id') or 0
+        try: preferred = int(preferred)
+        except (ValueError,TypeError): raise ValueError('شناسه محصول الگو معتبر نیست.')
+        if preferred < 0: raise ValueError('شناسه محصول الگو معتبر نیست.')
+        rows = candidates(s,wp,image_query(it),preferred)
+        if not rows: raise ValueError('محصول منتشرشده ساده یا خارجی برای تکثیر پیدا نشد.')
+        source = rows[0]
+        # Fetch the complete product, including its currently exposed metadata.
+        source = wp(s,'GET',f'wc/v3/products/{int(source["id"])}').json()
+        if source.get('type') not in ('simple','external') or source.get('status') != 'publish':
+            raise ValueError('محصول الگو باید منتشرشده و از نوع ساده یا خارجی باشد.')
+        for key in ('template_plan','template_reference','template_values','template_missing',
+                    'product_meta','verification_issues','example_matches','example_warning'):
+            it.pop(key,None)
+        it['clone_reference'] = snapshot(source)
+        it['clone_state'] = 'duplicating'
+        it['wp_site'] = s['wp_url']
+        claim_clone(it)
+        try:
+            media_id = media(s,it)
+        except Exception:
+            it.pop('clone_state',None); save_item(it)
+            raise
+        # A failed response may still have created a draft. Do not retry blindly.
+        try:
+            copy = wp(s,'POST',f'wc/v3/products/{int(source["id"])}/duplicate',json={}).json()
+        except ValueError as exc:
+            if 400 <= getattr(exc, 'status_code', 0) < 500:
+                it.pop('clone_state', None)
+                save_item(it)
+            raise
+        copy_id = int(copy.get('id') or 0)
+        if not copy_id or copy_id == int(source['id']):
+            raise ValueError('شناسه نسخه تکثیرشده معتبر نیست. پیش‌نویس‌های وردپرس را بررسی کنید.')
+        it.update(clone_id=copy_id,product_id=copy_id,clone_state='resetting')
+        save_item(it)
+    copy_id = int(it['clone_id'])
+    current = wp(s,'GET',f'wc/v3/products/{copy_id}').json()
+    if current.get('status') != 'draft':
+        raise ValueError('نسخه تکثیرشده دیگر پیش‌نویس نیست. وضعیت آن را در وردپرس بررسی کنید.')
+    title = image_query(it) or 'محصول جدید'
+    media_id = media(s,it)
+    reset = clear_payload(current,title,media_id)
+    wp(s,'PUT',f'wc/v3/products/{copy_id}',json=reset)
+    stored = wp(s,'GET',f'wc/v3/products/{copy_id}').json()
+    cleared = {m['key'] for m in reset.get('meta_data',[])}
+    remaining = [m.get('key') for m in stored.get('meta_data',[])
+                 if m.get('key') in cleared and m.get('value') not in (None,'',[],{})]
+    image_ids = [x.get('id') for x in stored.get('images',[])]
+    if stored.get('status') != 'draft' or stored.get('description') or stored.get('short_description') or image_ids != [media_id] or remaining:
+        raise ValueError(f'پاک‌سازی نسخه {copy_id} تأیید نشد. فیلدهای باقی‌مانده: '+', '.join(remaining))
+    it.update(clone_ready=True,clone_state='ready',status='review')
+    it['preview_url'] = s['wp_url'] + '/?post_type=product&p=' + str(copy_id) + '&preview=true'
+    save_item(it)
+    return it

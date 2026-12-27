@@ -43,15 +43,15 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(stamp.status_code, 200)
         id = self.upload()
         self.assertEqual(self.client.post('/api/items/'+id+'/render').status_code, 200)
-    def test_ai_generation(self):
+    def test_generation_requires_woocommerce_connection(self):
         id = self.upload()
         self.client.post('/api/settings', json={'openai_key':'test'})
         response = MagicMock(ok=True)
         response.json.return_value = {'choices':[{'message':{'content':json.dumps({'title':'محصول','description':'<p>متن</p>','tags':['نمونه'],'extra':{}})}}]}
-        with patch.object(self.w.requests, 'post', return_value=response):
+        with patch.object(self.w.requests, 'post', return_value=response) as post:
             r = self.client.post('/api/items/'+id+'/generate')
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.json['generated'])
+        self.assertEqual(r.status_code, 400)
+        post.assert_not_called()
     def test_transfer_preserves_original(self):
         id = self.upload()
         self.client.post('/api/settings', json={'ftp_path':'/downloads','download_base':'https://gravitydl.ir'})
@@ -67,7 +67,7 @@ class WorkspaceTests(unittest.TestCase):
         with zipfile.ZipFile(self.w.FILES / (id+'.zip')) as z:
             self.assertEqual(z.read('sample.png'), image_bytes())
         ftp.storbinary.assert_called_once()
-    def test_publish_is_draft(self):
+    def test_publish_requires_a_clone(self):
         id = self.upload()
         self.client.post('/api/settings', json={'wp_url':'https://example.com'})
         self.client.post('/api/items/'+id+'/edit', json={'title':'نمونه','download_url':'https://gravitydl.ir/a.zip'})
@@ -79,10 +79,8 @@ class WorkspaceTests(unittest.TestCase):
             return r
         with patch.object(self.w,'wp',wp):
             r = self.client.post('/api/items/'+id+'/publish')
-        self.assertEqual(r.status_code, 200)
-        product = next(x for x in calls if x[1]=='wc/v3/products')[2]['json']
-        self.assertEqual(product['status'], 'draft')
-        self.assertEqual(product['downloads'][0]['file'], 'https://gravitydl.ir/a.zip')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(calls, [])
     def test_scan_and_required_field(self):
         self.client.post('/api/settings', json={'wp_url':'https://example.com/wp-admin/'})
         def wp(s, method, path, **kwargs):

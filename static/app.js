@@ -18,7 +18,7 @@ const appUrl = path => (window.GRAVITY_BASE || '') + path;
 const fa = n => Number(n).toLocaleString('fa-IR');
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state = {settings:{},items:[],configured:{}}, selected = new Set(), editing = null, busy = false, toastTimer;
-const labels = {home:'داشبورد',queue:'صف محصولات',fields:'فیلدهای ووکامرس',files:'مرورگر هاست',connections:'اتصال‌ها',diagnostics:'تست اتصال‌ها',settings:'تنظیمات پردازش'};
+const labels = {home:'داشبورد',queue:'صف محصولات',fields:'فیلدهای ووکامرس',cloning:'تکثیر محصولات',files:'مرورگر هاست',connections:'اتصال‌ها',diagnostics:'تست اتصال‌ها',settings:'تنظیمات پردازش'};
 const fieldLabels = {name:'نام محصول',description:'توضیحات',short_description:'توضیحات کوتاه',slug:'نامک',regular_price:'قیمت',sale_price:'قیمت فروش ویژه',categories:'دسته‌ها',tags:'برچسب‌ها',images:'تصاویر',attributes:'ویژگی‌ها',downloadable:'قابل دانلود',downloads:'فایل‌های دانلود',virtual:'مجازی',weight:'وزن',dimensions:'ابعاد',sku:'شناسه کالا',status:'وضعیت',type:'نوع محصول',meta_data:'فراداده',manage_stock:'مدیریت موجودی',stock_quantity:'تعداد موجودی',stock_status:'وضعیت موجودی',shipping_class:'کلاس حمل‌ونقل',tax_status:'وضعیت مالیات',featured:'ویژه',catalog_visibility:'نمایش در کاتالوگ'};
 const core = new Set(['name','description','short_description','slug','regular_price','categories','tags','images','downloadable','downloads','status','type','meta_data']);
 function toast(msg,bad=false){const t=$('#toast');t.textContent=msg;t.className='show'+(bad?' bad':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.className='',4200);}
@@ -29,7 +29,7 @@ async function api(url, data, method='POST'){
  if(!r.ok) throw Error(out.error||'عملیات انجام نشد.'); return out;
 }
 async function run(fn){if(busy){toast('عملیات قبلی هنوز در حال اجراست.');return;}busy=true;document.body.style.cursor='progress';try{await fn();}catch(e){toast(e.message,true);}finally{busy=false;document.body.style.cursor='';}}
-function view(name){$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!==name));$$('.nav').forEach(el=>el.classList.toggle('active',el.dataset.view===name));$('#crumb').textContent=labels[name];if(name==='queue')renderQueue();if(name==='fields')renderFields();window.scrollTo(0,0);}
+function view(name){$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!==name));$$('.nav').forEach(el=>el.classList.toggle('active',el.dataset.view===name));$('#crumb').textContent=labels[name];if(name==='queue')renderQueue();if(name==='fields')renderFields();if(name==='cloning')fillCloneSettings();window.scrollTo(0,0);}
 $$('.nav').forEach(b=>b.onclick=()=>view(b.dataset.view));
 async function reload(){state=await api('/api/state',undefined,'GET');selected=new Set([...selected].filter(id=>state.items.some(i=>i.id===id)));renderQueue();fillForms();renderFields();renderConnections();}
 function renderConnections(){
@@ -58,8 +58,23 @@ for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefau
 drop.addEventListener('drop',e=>uploadFiles([...e.dataTransfer.files]));
 fileInput.onchange=()=>{uploadFiles([...fileInput.files]);fileInput.value='';};
 function uploadFiles(files){if(!files.length)return;run(async()=>{
- let count=0;for(let i=0;i<files.length;i+=5){const fd=new FormData();files.slice(i,i+5).forEach(f=>fd.append('files',f));const r=await api('/api/upload',fd);count+=r.items.length;toast('ورود تصاویر: '+fa(count)+' از '+fa(files.length));}
- await reload();view('queue');toast(fa(count)+' تصویر به صف اضافه شد.');
+ let count=0,failed=[];
+ for(let i=0;i<files.length;i+=5){
+  const fd=new FormData();files.slice(i,i+5).forEach(f=>fd.append('files',f));
+  const r=await api('/api/upload',fd);count+=r.items.length;
+  for(const it of r.items){
+   if(state.settings.auto_clone && state.configured.wp){
+    try{
+     toast('تکثیر محصول برای '+it.filename);
+     await api('/api/items/'+it.id+'/clone',{});
+     if(state.configured.ai)await api('/api/items/'+it.id+'/generate',{});
+    }catch(e){failed.push(it.filename+' · '+e.message);}
+   }
+  }
+  toast('ورود تصاویر: '+fa(count)+' از '+fa(files.length));
+ }
+ await reload();view('queue');
+ toast(failed.length?fa(failed.length)+' مورد نیازمند بررسی · '+failed[0]:fa(count)+' تصویر به صف اضافه شد.',!!failed.length);
 });}
 const statusNames={new:'جدید',review:'آماده بازبینی',published:'پیش‌نویس وردپرس'};
 function renderQueue(){
@@ -69,6 +84,11 @@ function renderQueue(){
  $('#queueList').innerHTML=rows.length?rows.map(i=>'<div class="queue-row"><input type="checkbox" class="pick" data-id="'+i.id+'" '+(selected.has(i.id)?'checked':'')+'><img class="thumb" src="'+appUrl('/files/'+esc(i.webp||i.original))+'" alt=""><div class="row-info"><strong>'+esc(i.title)+'</strong><small dir="auto">'+esc(i.filename)+'</small></div><span class="badge">'+esc(statusNames[i.status]||i.status)+'</span><button class="secondary edit" data-id="'+i.id+'">بازبینی</button><button class="secondary remove" data-id="'+i.id+'" aria-label="حذف">×</button></div>').join(''):'<div class="empty">محصولی در صف نیست. تصاویر را اضافه کنید.</div>';
  $$('.queue-row').forEach((row,index)=>{
   const it=rows[index];
+  if(!it.clone_ready && !it.product_id){
+   const button=document.createElement('button');button.className='secondary';button.textContent='تکثیر';
+   button.onclick=()=>run(async()=>{await api('/api/items/'+it.id+'/clone',{});await reload();toast('پیش‌نویس تکثیر شد.');});
+   row.insertBefore(button,row.querySelector('.remove'));
+  }
   if(it.preview_url&&/^https?:\/\//i.test(it.preview_url)){
    const a=document.createElement('a');a.className='secondary preview-link';a.href=it.preview_url;a.target='_blank';a.rel='noopener';a.textContent='پیش‌نمایش سایت';row.insertBefore(a,row.querySelector('.remove'));
   }
@@ -101,7 +121,7 @@ $('#fullBatch').onclick=()=>{
     let it=state.items.find(i=>i.id===id);if(!it||it.status==='published'){done++;continue;}
     try{
      for(const action of ['generate','render','transfer','publish']){
-      if(action==='generate'&&it.generated&&(!state.settings.use_product_examples||it.template_plan?.generation_revision===3))continue;
+      if(action==='generate'&&it.generated&&it.template_plan?.generation_revision===4)continue;
       if(action==='transfer'&&it.transferred)continue;
       $('#batchMessage').textContent=fa(done+1)+' از '+fa(ids.length)+' · '+actionNames[action]+' · '+it.filename;
       it=await api('/api/items/'+id+'/'+action,{});
@@ -116,7 +136,7 @@ $('#fullBatch').onclick=()=>{
 function openEditor(id){
  editing=id;const it=state.items.find(i=>i.id===id);if(!it)return;
  $('#editPublishStatus').textContent='';$('#editPublishStatus').className='check-detail';
- $('#matchedExamples').textContent=it.example_warning||((it.example_matches||[]).length?'نمونه‌های استفاده‌شده: '+it.example_matches.map(p=>p.name).join('، '):'');
+ $('#matchedExamples').textContent=it.clone_reference?'الگوی تکثیرشده: '+it.clone_reference.name+' · شناسه پیش‌نویس '+(it.clone_id||''):'هنوز محصولی تکثیر نشده است.';
  const f=$('#editForm');for(const el of f.elements){if(!el.name)continue;let v=it[el.name];if(el.type==='checkbox'){el.checked=!!v;continue;}if(['extra','product_meta','template_values'].includes(el.name))v=JSON.stringify(v||{},null,2);else if(Array.isArray(v))v=v.join(el.name==='download_urls'?'\n':', ');el.value=v??'';}
  $('#siteDetailsHtml').value=(it.product_meta||{}).faraz_more_details||'';
  $('#siteDetailsBox').hidden=!(it.template_plan?.meta_keys||[]).includes('faraz_more_details');
@@ -125,7 +145,7 @@ function openEditor(id){
  showVisual();renderEditorFields(it);renderEditorCategories(it);
  $('#editImage').src=appUrl('/files/'+(it.webp||it.original))+'?t='+Date.now();$('#editor').showModal();
  renderTemplateInputs(it);
- loadExampleChoices(id,it.reference_product_id||it.template_plan?.reference_id);
+ $('#templateLayout').textContent=it.template_plan?'فیلدهای الگو: '+it.template_plan.fields.join('، '):'';
 }
 function safeRich(html){
  const doc=new DOMParser().parseFromString(html||'','text/html');

@@ -46,17 +46,16 @@ class TaskTests(unittest.TestCase):
         r=self.client.post('/api/tasks',json={'name':'x','output_dir':'relative','item_ids':[self.id],'fields':['title']})
         self.assertEqual(r.status_code,400)
     def test_publish_button_and_exclusions(self):
-        self.client.post('/api/settings',json={'wp_url':'https://example.com'})
+        from tests.test_product_cloning import WooStore
+        self.client.post('/api/settings',json={'wp_url':'https://example.com','consumer_key':'key','consumer_secret':'secret','wp_user':'user','wp_password':'pass'})
         self.client.post('/api/items/'+self.id+'/edit',json={'title':'عنوان','download_url':'https://example.com/file.zip'})
         it=self.w.item(self.id);it['task_fields']=['title','download_url']
         it['task_download_button']={'label':'دانلود','url':'https://example.com/file.zip'}
-        self.w.save_item(it);calls=[]
-        def wp(s,method,path,**kwargs):
-            calls.append((path,kwargs));r=MagicMock();r.json.return_value={'id':5};return r
-        with patch.object(self.w,'wp',wp):
+        self.w.save_item(it);woo=WooStore()
+        with patch.object(self.w,'wp',woo):
             r=self.client.post('/api/items/'+self.id+'/publish')
-        self.assertEqual(r.status_code,200)
-        payload=next(k['json'] for p,k in calls if p=='wc/v3/products')
+        self.assertEqual(r.status_code,200,r.json)
+        payload=next(k['json'] for m,p,k in reversed(woo.calls) if m=='PUT' and p=='wc/v3/products/101')
         self.assertNotIn('regular_price',payload)
         self.assertNotIn('categories',payload)
         self.assertIn('دانلود',payload['description'])

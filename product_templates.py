@@ -161,7 +161,7 @@ def make_plan(product, selected_meta=None):
                                ('video_type','upload_video_url','youtube_url','vimeo_url','product_video_url')})
     return {'version':2,'product_type':product.get('type') or 'simple',
             'reference_id':product.get('id'),'reference_name':product.get('name',''),
-            'fields':snap.get('fields',[]),'meta_keys':sorted(keys),
+            'fields':sorted(set(snap.get('fields',[])) | {'images'}),'meta_keys':sorted(keys),
             'gallery_required':gallery_required if 'woodmart_wc_video_gallery' in keys else [],
             'defaults':snap.get('defaults',{}),
             'flags':{k:product[k] for k in ('virtual','downloadable') if isinstance(product.get(k),bool)}}
@@ -224,8 +224,7 @@ def download_tabs(template, urls):
     remaining = list(urls)
     for tab in template:
         if not isinstance(tab,dict): continue
-        out = {k:deepcopy(v) for k,v in tab.items() if k in ('title','content')}
-        if isinstance(out.get('content'),str) and 'http' in out['content']: out['content'] = ''
+        out = {'title':'دانلود','content':''}
         buttons = []
         for button in tab.get('buttons',[]) if isinstance(tab.get('buttons'),list) else []:
             if not isinstance(button,dict) or not remaining: continue
@@ -298,8 +297,6 @@ def build_metadata(plan, reference, generated, item, seo_values):
         elif key in overrides and overrides[key] is not None and filled(overrides[key]):
             out[key] = deepcopy(overrides[key])
         elif safe_static_key(key):
-            out[key] = deepcopy(value)
-        elif key == 'نام_تیم_شخص':
             out[key] = deepcopy(value)
         elif key == 'رمز_فایل':
             missing.append(key)
@@ -390,6 +387,10 @@ def verify_descriptions(payload, product):
             expected_ids = {str(x.get('id')) for x in payload[key] if isinstance(x,dict)}
             actual_ids = {str(x.get('id')) for x in product.get(key,[]) if isinstance(x,dict)}
             if expected_ids != actual_ids: issues.append(key)
+    if payload.get('images'):
+        expected = [str(x.get('id')) for x in payload['images'] if isinstance(x,dict)]
+        actual = [str(x.get('id')) for x in product.get('images',[]) if isinstance(x,dict)]
+        if expected != actual: issues.append('images')
     return list(dict.fromkeys(issues))
 
 

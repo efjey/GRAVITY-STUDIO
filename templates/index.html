@@ -20,7 +20,7 @@
       <button class="nav" data-view="queue"><span class="ico" data-icon="layers"></span>صف محصولات <b id="navCount">۰</b></button>
       <button class="nav" data-view="tasks"><span class="ico" data-icon="package"></span>تسک‌های محلی</button>
       <button class="nav" data-view="fields"><span class="ico" data-icon="sliders"></span>فیلدهای ووکامرس</button>
-      <button class="nav" data-view="examples"><span class="ico" data-icon="layers"></span>الگوی محصولات سایت</button>
+      <button class="nav" data-view="cloning"><span class="ico" data-icon="layers"></span>تکثیر محصولات</button>
       <button class="nav" data-view="files"><span class="ico" data-icon="folder"></span>مرورگر هاست</button>
       <div class="side-label second">پیکربندی</div>
       <button class="nav" data-view="connections"><span class="ico" data-icon="plug"></span>اتصال‌ها</button>
@@ -100,29 +100,20 @@
         <div class="panel"><h3>دسته‌های محصول</h3><div id="categoryPanel" class="empty">دسته‌ها پس از اسکن نمایش داده می‌شوند.</div></div>
         <button class="primary" id="saveFields">ذخیره انتخاب‌ها</button>
       </section>
-      <section class="view hidden" id="examples">
-        <div class="page-head"><div><span class="overline">یادگیری از ووکامرس</span><h1>الگوی محصولات سایت</h1><p>محصولات قبلی را بخوانید و مشخص کنید کدام فیلدها در محصولات جدید بر اساس نمونه‌های مشابه تکمیل شوند.</p></div></div>
+      <section class="view hidden" id="cloning">
+        <div class="page-head"><div><span class="overline">ووکامرس</span><h1>تکثیر محصولات</h1><p>برای هر تصویر، یک محصول منتشرشده تکثیر و نسخه جدید به پیش‌نویس تبدیل می‌شود.</p></div></div>
         <div class="panel">
-          <h3>اسکن محصولات</h3>
+          <h3>انتخاب محصول الگو</h3>
+          <p class="subtle">در حالت خودکار، برنامه هنگام ورود تصویر از میان نتایج نزدیک نام فایل یک محصول انتخاب می‌کند. می‌توانید شناسه یک محصول مشخص را برای همه تصاویر وارد کنید.</p>
+          <label class="check"><input id="autoClone" type="checkbox" checked> تکثیر خودکار هنگام ورود تصاویر و تولید محتوا با OpenAI در صورت تنظیم اتصال</label>
           <div class="form-grid">
-            <label>حداکثر تعداد نمونه<input id="exampleLimit" type="number" min="0" value="0"><small class="subtle">صفر همه صفحات «همه محصولات» را می‌خواند.</small></label>
-            <label>وضعیت محصولات<select id="exampleStatus"><option value="any">همه وضعیت‌ها</option><option value="publish">منتشرشده</option><option value="draft">پیش‌نویس</option></select></label>
-            <label class="wide">کلیدهای متای اختصاصی اضافی<input id="exampleMetaInput" dir="ltr" placeholder="_custom_field, custom_field"><small class="subtle">متاهای قابل خواندن خودکار شناسایی می‌شوند. در صورت نیاز کلیدهای دیگر را وارد کنید.</small></label>
+            <label>شناسه محصول الگو<input id="cloneSourceId" type="number" min="0" placeholder="۰ برای انتخاب خودکار"></label>
+            <label>جست‌وجوی محصول منتشرشده<input id="cloneSearch" placeholder="نام محصول"></label>
           </div>
-          <div class="toolbar"><button class="primary" id="startExamples">اسکن محصولات سایت</button><button class="secondary hidden" id="cancelExamples">توقف اسکن</button></div>
-          <div id="exampleProgress" class="check-detail" role="status" aria-live="polite"></div>
+          <div class="toolbar"><button class="secondary" id="findCloneSources">جست‌وجو در ووکامرس</button><button class="primary" id="saveCloneSettings">ذخیره تنظیمات</button></div>
+          <div id="cloneSourceResults" class="check-detail" role="status"></div>
         </div>
-        <div class="panel"><h3>نتیجه اسکن</h3><div id="exampleSummary" class="empty">هنوز اسکن انجام نشده است.</div><details id="exampleCoverage" hidden><summary>میزان تکمیل فیلدهای محصولات ساده</summary><div id="exampleCoverageList" class="task-fields"></div></details></div>
-        <div class="panel" id="exampleConfigPanel" hidden>
-          <h3>تنظیم الگوی تولید</h3>
-          <p class="subtle">نمونه‌های نزدیک به نام فایل برای ساخت متن و انتخاب دسته‌ها استفاده می‌شوند. متن نمونه‌های انتخابی برای تولید محتوا به OpenAI فرستاده می‌شود.</p>
-          <label class="check"><input id="exampleEnabled" type="checkbox"> استفاده از محصولات مشابه هنگام تولید محتوا</label>
-          <label class="check"><input id="examplePrice" type="checkbox"> استفاده از قیمت محصول مرجع</label>
-          <label class="check"><input id="exampleIncomplete" type="checkbox"> اجازه ساخت گروهی پیش‌نویس با فیلدهای ناقص</label>
-          <h4>فیلدهای ووکامرس</h4><div id="exampleFields" class="task-fields"></div>
-          <h4>متای اختصاصی</h4><div id="exampleMeta" class="task-fields"></div>
-          <button class="primary" id="saveExamples">ذخیره الگو</button>
-        </div>
+        <div class="panel"><h3>روش پردازش</h3><p class="subtle">عنوان و محتوای نسخه کپی با اطلاعات جدید جایگزین می‌شوند. محصول اصلی دست‌نخورده می‌ماند. پس از تولید، لینک‌ها و مشخصات نامعلوم را در صف تکمیل و پیش‌نویس را ارسال کنید.</p></div>
       </section>
       <section class="view hidden" id="files">
         <div class="page-head"><div><span class="overline">مدیریت فایل</span><h1>مرورگر هاست</h1><p>پوشه‌ها و فایل‌های هاست را مرور کنید.</p></div></div>
@@ -157,7 +148,6 @@
       <section class="view hidden" id="diagnostics">
         <div class="page-head"><div><span class="overline">بررسی سرویس‌ها</span><h1>تست اتصال‌ها</h1><p>ابتدا تنظیمات اتصال را ذخیره کنید. هر مرحله را جداگانه یا همه را با هم بررسی کنید.</p></div><button class="primary" id="runChecks">تست همه مراحل</button></div>
         <div class="panel"><div id="checkSummary" class="check-detail" role="status" aria-live="polite"></div><div id="checkList"></div></div>
-        <div class="panel"><h3>بررسی محتوای سایت</h3><p class="subtle">همه صفحات محصولات ووکامرس خوانده می‌شوند و فیلدهای پر هر محصول ثبت می‌شوند.</p><button class="secondary" id="scanAllProducts">اسکن همه محصولات ووکامرس</button></div>
         <div class="panel"><h3>تست تولید واقعی OpenAI</h3><p class="subtle">این آزمون یک درخواست کوتاه تولید متن می‌فرستد و ممکن است هزینه داشته باشد.</p><button class="secondary" id="testAiGenerate">تست تولید متن</button><div id="aiGenerateResult" class="check-detail"></div></div>
         <p class="subtle">تست‌های معمول محصول یا فایل واقعی ایجاد نمی‌کنند. مجوز نوشتن و دسترسی به ZIP نهایی فقط هنگام اجرای واقعی مشخص می‌شود.</p>
       </section>
@@ -215,8 +205,7 @@
           <div class="wide" id="extraFields"></div>
           <label class="wide">فیلدهای تکمیلی (JSON)<textarea name="extra" dir="ltr" rows="3"></textarea></label>
           <label class="wide">متای اختصاصی محصول (JSON)<textarea name="product_meta" dir="ltr" rows="3"></textarea></label>
-          <div class="wide"><button class="secondary" type="button" id="findExamples">نمایش محصولات مشابه سایت</button><div id="matchedExamples" class="check-detail" role="status"></div></div>
-          <label class="wide">محصول مرجع<select name="reference_product_id" id="referenceChoice"><option value="">انتخاب خودکار</option></select></label>
+          <div class="wide check-detail" id="matchedExamples" role="status"></div>
           <div class="wide check-detail" id="templateLayout"></div>
           <div class="wide form-grid" id="missingTemplateFields"></div>
           <label class="wide">مقادیر تکمیلی فیلدهای مرجع (JSON)<textarea name="template_values" dir="ltr" rows="3" placeholder='{"کلید فیلد": "مقدار"}'></textarea></label>
@@ -240,5 +229,5 @@
 <script>window.GRAVITY_BASE = {{ request.script_root|tojson }};</script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 <script src="{{ url_for('static', filename='tasks.js') }}"></script>
-<script src="{{ url_for('static', filename='examples.js') }}"></script>
+<script src="{{ url_for('static', filename='cloning.js') }}"></script>
 </body></html>

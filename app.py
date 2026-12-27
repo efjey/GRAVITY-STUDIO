@@ -19,8 +19,9 @@ import requests
 from flask import Flask, jsonify, request, send_file, send_from_directory, render_template
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from task_workspace import BASE_FIELDS, register_tasks
-from product_examples import (register_examples, reference_context, match_categories,
-                              consistent, restrict_attributes, SEO_META, EXTRA_FIELDS)
+from product_cloning import (prepare_clone, candidates, clone_context, reference_context,
+                             restrict_attributes)
+from product_templates import SEO_META, EXTRA_FIELDS
 from product_templates import (BASE_MAP, SEO_KEYS, make_plan, prompt_fields, build_metadata,
                                seo_values, refresh_reference, product_field_values, DETAILS_KEY,
                                details_outline, complete_details, verify_descriptions, description_pattern)
@@ -36,7 +37,8 @@ app.config['MAX_CONTENT_LENGTH'] = 512 * 1024 * 1024
 DEFAULTS = {'watermark_text': 'gravitydl.ir', 'watermark_count': 9, 'watermark_opacity': 24,
             'watermark_angle': -30, 'watermark_png': '', 'quality': 86,
             'download_base': 'https://gravitydl.ir', 'download_name': 'دانلود فایل اصلی',
-            'product_status': 'draft', 'seo_provider': 'yoast', 'download_meta_key':'', 'field_keys': [], 'category_ids': []}
+            'product_status': 'draft', 'seo_provider': 'yoast', 'download_meta_key':'', 'field_keys': [], 'category_ids': [],
+            'clone_source_id':0, 'auto_clone':True}
 
 @contextmanager
 def db():
@@ -52,14 +54,23 @@ with db() as c:
     c.executescript('''CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, value TEXT);
-    CREATE TABLE IF NOT EXISTS example_scans (id TEXT PRIMARY KEY, value TEXT);
-    CREATE TABLE IF NOT EXISTS example_products (scan_id TEXT, product_id INTEGER, value TEXT,
-      PRIMARY KEY(scan_id, product_id));''')
+    DROP TABLE IF EXISTS example_products;
+    DROP TABLE IF EXISTS example_scans;''')
+    row = c.execute("SELECT value FROM settings WHERE key='all'").fetchone()
+    if row:
+        stored = json.loads(row[0])
+        added = set(stored.get('profile_added_fields') or [])
+        if added: stored['field_keys'] = [k for k in stored.get('field_keys',[]) if k not in added]
+        for key in ('active_example_scan','use_product_examples','profile_configured','profile_field_keys',
+                    'profile_meta_keys','profile_copy_price','profile_allow_incomplete','profile_added_fields'):
+            stored.pop(key,None)
+        c.execute("UPDATE settings SET value=? WHERE key='all'",(json.dumps(stored,ensure_ascii=False),))
 
 def settings():
     with db() as c:
         row = c.execute("SELECT value FROM settings WHERE key='all'").fetchone()
-    return {**DEFAULTS, **(json.loads(row[0]) if row else {})}
+    stored = json.loads(row[0]) if row else {}
+    return {**DEFAULTS, **stored}
 
 def save_settings(s):
     with db() as c:
@@ -120,7 +131,8 @@ def diagnostics(stage):
 def update_settings():
     incoming = request.get_json() or {}
     allowed = set(DEFAULTS) | {'wp_url','wp_user','wp_password','consumer_key','consumer_secret',
-                              'openai_key','openai_model','ftp_host','ftp_port','ftp_user','ftp_password','ftp_tls','ftp_path'}
+                              'openai_key','openai_model','ftp_host','ftp_port','ftp_user','ftp_password','ftp_tls','ftp_path',
+                              'clone_source_id','auto_clone'}
     s = settings()
     old_site = s.get('wp_url')
     for k, v in incoming.items():
@@ -130,9 +142,7 @@ def update_settings():
         s['wp_url'] = re.sub(r'/wp-admin(?:/.*)?$', '', validate_url(s['wp_url']).rstrip('/'))
     if old_site != s.get('wp_url'):
         s.pop('wp_schema', None); s.pop('wp_categories', None)
-        for key in ('active_example_scan','use_product_examples','profile_configured','profile_field_keys',
-                    'profile_meta_keys','profile_copy_price','profile_allow_incomplete','profile_added_fields'):
-            s.pop(key, None)
+        s.pop('clone_source_id', None)
         s['field_keys'] = []; s['category_ids'] = []
     for key, lo, hi in [('watermark_count',0,36),('watermark_opacity',0,100),('watermark_angle',-90,90),('quality',30,100)]:
         s[key] = max(lo, min(hi, int(s[key])))
@@ -145,6 +155,11 @@ def validate_url(url):
         raise ValueError('نشانی باید با http یا https شروع شود.')
     return str(url).strip()
 
+class WooResponseError(ValueError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status_code = status
+
 def wp(s, method, path, **kwargs):
     if not s.get('wp_url'):
         raise ValueError('ابتدا وردپرس را متصل کنید.')
@@ -156,8 +171,18 @@ def wp(s, method, path, **kwargs):
             detail = res.json().get('message', '')
         except ValueError:
             detail = ''
-        raise ValueError(f'وردپرس ({res.status_code}): {detail or "درخواست پذیرفته نشد."}')
+        raise WooResponseError(res.status_code, f'وردپرس ({res.status_code}): {detail or "درخواست پذیرفته نشد."}')
     return res
+
+def claim_clone(it):
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        row = c.execute('SELECT value FROM items WHERE id=?',(it['id'],)).fetchone()
+        if not row: raise ValueError('محصول پیدا نشد.')
+        current = json.loads(row[0])
+        if current.get('clone_state') == 'duplicating' or current.get('clone_id') or current.get('product_id'):
+            raise ValueError('تکثیر این محصول قبلاً آغاز شده است. وضعیت صف را بررسی کنید.')
+        c.execute('UPDATE items SET value=? WHERE id=?',(json.dumps(it,ensure_ascii=False),it['id']))
 
 @app.post('/api/wp/scan')
 def scan():
@@ -186,6 +211,16 @@ def scan():
     categories = [{'id': x['id'], 'name': x['name']} for x in cats]
     s['wp_schema'] = fields; s['wp_categories'] = categories; save_settings(s)
     return jsonify(fields=fields, categories=categories)
+
+@app.get('/api/clone-sources')
+def clone_sources():
+    rows = candidates(settings(), wp, request.args.get('search',''))
+    return jsonify(products=[{'id':p['id'],'name':p.get('name',''),'type':p.get('type')} for p in rows])
+
+@app.post('/api/items/<id>/clone')
+def clone_item(id):
+    it = prepare_clone(settings(), item(id), wp, save_item, claim_clone, product_media)
+    return jsonify(it)
 
 @app.post('/api/upload')
 def upload():
@@ -306,14 +341,15 @@ def generate_content(s, it, task=None):
         prompt['allowed_output_fields'] = task['fields']
         prompt['selected_fields'] = [f for f in s.get('wp_schema',[]) if 'extra:'+f['key'] in task['fields']]
         prompt['instruction'] += ' Follow task_instructions. Return only allowed output fields. For extra use only the selected schema keys. Never invent download URLs.'
-    profile = example_context(s, it)
+    profile = clone_context(it, s)
     plan = None
     if profile and profile['matches']:
         matches = profile['matches']
         reference = profile['reference']
         plan = make_plan(reference, profile['meta_keys'])
-        plan['generation_revision'] = 3
-        plan['copy_price'] = bool(s.get('profile_copy_price'))
+        plan['fields'] = sorted(set(plan['fields']) | {'name','description','short_description','slug','categories','tags','images'})
+        plan['generation_revision'] = 4
+        plan['copy_price'] = False
         prompt['reference_products'] = reference_context(matches, set())
         prompt['woo_description_pattern'] = description_pattern(reference.get('description'))
         prompt['instruction'] += (' Put the introductory WooCommerce description in description. '
@@ -390,17 +426,11 @@ def generate_content(s, it, task=None):
         matches = profile['matches']
         related = profile['related']
         reference = profile['reference']
-        fallback = s.get('category_ids',[])
         predicted = data.get('category_ids',[])
-        if isinstance(predicted,list):
-            valid = [x for x in predicted if isinstance(x,int) and x in profile['categories']]
-            if valid: fallback = valid[:3]
+        valid = [x for x in predicted if isinstance(x,int) and x in profile['categories']] if isinstance(predicted,list) else []
         template_fields = set(plan['fields'])
         reference_categories = [c['id'] for c in reference.get('categories',[]) if c.get('id')]
-        it['categories'] = reference_categories if 'categories' in template_fields else []
-        it['example_matches'] = [{'id':p['id'],'name':p.get('name',''),'score':round(score,3)}
-                                 for score,p in matches]
-        it['example_warning'] = '' if related else 'نمونه نزدیک پیدا نشد؛ الگوی انتخاب‌شده را در پیش‌نمایش بررسی کنید.'
+        it['categories'] = (valid[:3] or reference_categories or s.get('category_ids',[])) if 'categories' in template_fields else []
         task_extra = {k[6:] for k in task['fields'] if k.startswith('extra:')} if task else set()
         selected = profile['fields'] if not task else profile['fields'] & task_extra
         allowed = selected | task_extra
@@ -411,19 +441,21 @@ def generate_content(s, it, task=None):
                 continue
             source_value = reference.get(key)
             if key == 'attributes':
-                attrs = restrict_attributes(extra.get(key) or source_value or [], [(1,reference)])
+                attrs = restrict_attributes(extra.get(key) or [], [(1,reference)])
                 if attrs: extra[key] = attrs
                 else: extra.pop(key, None)
             else:
-                value = source_value
-                if value is not None: extra[key] = value
-                else: extra.pop(key, None)
+                # Only presentation flags are inherited. Product-specific values must be new.
+                if key in ('virtual','downloadable') and isinstance(source_value,bool):
+                    extra[key] = source_value
+                elif key not in ('attributes',):
+                    extra.pop(key, None)
         it['extra'] = extra
         if not task:
             for woo_key, local_key in BASE_MAP.items():
                 if woo_key not in template_fields and woo_key != 'name':
                     it[local_key] = [] if woo_key in ('categories','tags') else ''
-            price = reference.get('regular_price') if s.get('profile_copy_price') and 'regular_price' in template_fields else None
+            price = None
             it['regular_price'] = str(price) if price is not None else ''
             it['template_plan'] = plan
             it['template_reference'] = refresh_reference(reference)
@@ -439,11 +471,70 @@ def generate_content(s, it, task=None):
 @app.post('/api/items/<id>/generate')
 def generate(id):
     s = settings()
-    it = generate_content(s, item(id))
-    if s.get('use_product_examples') and it.get('template_plan'):
-        it.pop('task_fields',None); it.pop('task_download_button',None)
+    it = item(id)
+    it = prepare_clone(s, it, wp, save_item, claim_clone, product_media)
+    it = generate_content(s, it)
+    it.pop('task_fields',None); it.pop('task_download_button',None)
     save_item(it)
+    sync_generated_draft(s,it)
     return jsonify(it)
+
+def product_media(s,it):
+    webp = render_webp(it,s)
+    it['webp'] = it['id'] + '.webp'
+    digest = hashlib.sha256(webp.read_bytes()).hexdigest()
+    if not it.get('media_id') or it.get('media_digest') != digest:
+        with webp.open('rb') as f:
+            media = wp(s,'POST','wp/v2/media', data=f, headers={
+                'Content-Type':'image/webp','Content-Disposition':f'attachment; filename="{it["id"]}.webp"'}).json()
+        it['media_id'] = media['id']; it['media_digest'] = digest; it['wp_site'] = s['wp_url']; save_item(it)
+    if it.get('media_alt_title') != it['title']:
+        wp(s,'POST',f'wp/v2/media/{it["media_id"]}',json={'alt_text':it['title']})
+        it['media_alt_title'] = it['title']; save_item(it)
+    return it['media_id']
+
+def product_tags(s,tags):
+    result = []
+    for tag in tags or []:
+        tag = str(tag).strip()
+        if not tag: continue
+        found = wp(s,'GET','wc/v3/products/tags',params={'search':tag,'per_page':100}).json()
+        match = next((t for t in found if t['name'].casefold() == tag.casefold()),None)
+        if not match: match = wp(s,'POST','wc/v3/products/tags',json={'name':tag}).json()
+        if {'id':match['id']} not in result: result.append({'id':match['id']})
+    return result
+
+def sync_generated_draft(s,it):
+    """Write generated content to the copy; defer missing download links until final review."""
+    plan = it.get('template_plan') or {}
+    if not it.get('clone_ready') or not it.get('clone_id') or not plan: return
+    copy_id = int(it['clone_id'])
+    if copy_id == int((it.get('clone_reference') or {}).get('id') or 0):
+        raise ValueError('شناسه نسخه تکثیرشده معتبر نیست.')
+    path = f'wc/v3/products/{copy_id}'
+    if wp(s,'GET',path).json().get('status') != 'draft':
+        raise ValueError('نسخه تکثیرشده دیگر پیش‌نویس نیست.')
+    values = {**(it.get('product_meta') or {}), **(it.get('template_values') or {})}
+    meta, _ = build_metadata(plan,it.get('template_reference') or {},{},
+        {**it,'template_values':values,'download_meta_key':s.get('download_meta_key')},
+        seo_values(it,it.get('categories',[])))
+    payload = {'status':'draft','name':it['title']}
+    for key in ('description','short_description','slug'):
+        if key in plan['fields']: payload[key] = it.get(key,'')
+    if 'categories' in plan['fields']:
+        payload['categories'] = [{'id':int(x)} for x in it.get('categories',[])]
+    if 'tags' in plan['fields']: payload['tags'] = product_tags(s,it.get('tags'))
+    if 'attributes' in (it.get('extra') or {}): payload['attributes'] = it['extra']['attributes']
+    if meta: payload['meta_data'] = [{'key':k,'value':v} for k,v in meta.items()]
+    if s.get('wp_user') and s.get('wp_password'):
+        payload['images'] = [{'id':product_media(s,it)}]
+    wp(s,'PUT',path,json=payload)
+    stored = wp(s,'GET',path).json()
+    issues = verify_descriptions(payload,stored)
+    if issues:
+        it['verification_issues'] = issues; save_item(it)
+        raise ValueError('محتوا تولید شد، اما ذخیره این فیلدها تأیید نشد: '+', '.join(issues))
+    it.pop('verification_issues',None); save_item(it)
 
 @contextmanager
 def ftp_connection(s):
@@ -528,8 +619,30 @@ def transfer(id):
 def publish(id):
     s = settings(); it = item(id)
     plan = it.get('template_plan')
-    if s.get('use_product_examples') and (not plan or plan.get('generation_revision') != 3):
-        raise ValueError('برای اعمال الگوی محصولات سایت، ابتدا محتوای این محصول را دوباره تولید کنید.')
+    if not it.get('clone_ready') or not it.get('clone_id'):
+        it = prepare_clone(s, it, wp, save_item, claim_clone, product_media)
+        plan = it.get('template_plan')
+    if not plan and it.get('task_fields') and it.get('clone_reference'):
+        # A local task explicitly chooses which fields to send.
+        reference = it['clone_reference']
+        task_meta = set()
+        if 'seo_title' in it['task_fields']: task_meta |= {'_yoast_wpseo_title','rank_math_title'}
+        if 'seo_description' in it['task_fields']: task_meta |= {'_yoast_wpseo_metadesc','rank_math_description'}
+        plan = make_plan(reference, task_meta)
+        selected = set(it['task_fields'])
+        fields = {'name','images'} | (selected & set(plan['fields']))
+        fields |= {k[6:] for k in selected if k.startswith('extra:') and k[6:] in plan['fields']}
+        plan.update(product_type='simple',flags={'virtual':False,'downloadable':False})
+        if 'download_url' in selected:
+            fields |= {'downloadable','downloads','virtual'}
+            plan['flags'].update(downloadable=True,virtual=True)
+        plan.update(fields=sorted(fields),generation_revision=4)
+        it['template_plan'] = plan; it['template_reference'] = {'layout':{'meta':{}}}
+        save_item(it)
+    if not plan or plan.get('generation_revision') != 4:
+        raise ValueError('ابتدا محتوای محصول تکثیرشده را تولید کنید.')
+    if not it.get('clone_id') or it.get('product_id') != it.get('clone_id') or it['clone_id'] == (it.get('clone_reference') or {}).get('id'):
+        raise ValueError('شناسه نسخه تکثیرشده معتبر نیست.')
     template_meta = None
     if plan:
         overrides = {**(it.get('product_meta') or {}), **(it.get('template_values') or {})}
@@ -544,7 +657,7 @@ def publish(id):
             raise ValueError('توضیحات تکمیلی سایت خالی است. محتوا را دوباره تولید کنید.')
         if plan.get('flags',{}).get('downloadable') and not (it.get('download_url') or it.get('download_urls')):
             missing.append('downloads')
-        if missing and not (it.get('allow_incomplete_template') or s.get('profile_allow_incomplete')):
+        if missing and not it.get('allow_incomplete_template'):
             raise ValueError('فیلدهای الگو هنوز مقدار ندارند: '+', '.join(missing)+
                              ' . در پیش‌نمایش تکمیل کنید یا ثبت پیش‌نویس ناقص را انتخاب کنید.')
         it['template_missing'] = missing
@@ -566,22 +679,8 @@ def publish(id):
             if (it.get('extra') or {}).get(key) in (None, '', [], {}):
                 raise ValueError(f'فیلد ضروری {key} را در پیش‌نمایش تکمیل کنید.')
     if not plan or 'images' in plan['fields']:
-        webp = render_webp(it,s)
-        digest = hashlib.sha256(webp.read_bytes()).hexdigest()
-        if not it.get('media_id') or it.get('media_digest') != digest:
-            with webp.open('rb') as f:
-                media = wp(s,'POST','wp/v2/media', data=f, headers={'Content-Type':'image/webp','Content-Disposition':f'attachment; filename="{id}.webp"'}).json()
-            it['media_id'] = media['id']; it['media_digest'] = digest; it['wp_site'] = s['wp_url']; save_item(it)
-            wp(s,'POST',f'wp/v2/media/{media["id"]}',json={'alt_text':it['title']})
-    tag_ids = []
-    for tag in (it.get('tags', []) if ('task_fields' not in it or 'tags' in it['task_fields']) and
-                (not plan or 'tags' in plan['fields']) else []):
-        tag = str(tag).strip()
-        if not tag: continue
-        found = wp(s,'GET','wc/v3/products/tags',params={'search':tag,'per_page':100}).json()
-        match = next((t for t in found if t['name'].casefold() == tag.casefold()), None)
-        if not match: match = wp(s,'POST','wc/v3/products/tags',json={'name':tag}).json()
-        tag_ids.append({'id':match['id']})
+        product_media(s,it)
+    tag_ids = product_tags(s,it.get('tags')) if ('task_fields' not in it or 'tags' in it['task_fields']) and 'tags' in plan['fields'] else []
     payload = {'name':it['title'],'type':'simple','status':'draft','description':it.get('description',''),
                'short_description':it.get('short_description',''),'slug':it.get('slug',''),
                'images':[{'id':it['media_id']}], 'categories':[{'id':int(x)} for x in it.get('categories',[])],
@@ -590,29 +689,10 @@ def publish(id):
         selected = set(it['task_fields'])
         for key in ('description','short_description','slug','categories','tags','regular_price'):
             if key not in selected: payload.pop(key, None)
-    if it.get('download_url') and not plan:
-        button = it.get('task_download_button') or {}
-        payload.update(downloadable=True, downloads=[{'name':button.get('label') or s['download_name'],'file':validate_url(it['download_url'])}])
-        payload['virtual'] = True
-        if button:
-            link = html.escape(validate_url(it['download_url']), quote=True)
-            label = html.escape(button.get('label') or 'دانلود')
-            payload['description'] = payload.get('description','') + f'<p><a class="button" href="{link}">{label}</a></p>'
     meta = []
-    seo_keys = {'yoast':('_yoast_wpseo_title','_yoast_wpseo_metadesc'),
-                'rankmath':('rank_math_title','rank_math_description')}.get(s.get('seo_provider'))
-    if not plan and seo_keys and it.get('seo_title'): meta.append({'key':seo_keys[0],'value':it['seo_title']})
-    if not plan and seo_keys and it.get('seo_description'): meta.append({'key':seo_keys[1],'value':it['seo_description']})
-    if not plan and s.get('download_meta_key') and it.get('download_url'):
-        meta.append({'key':s['download_meta_key'],'value':it['download_url']})
     for k,v in (it.get('extra') or {}).items():
-        if k in s.get('field_keys',[]) and (k not in payload or k == 'virtual') and k not in ('status','id','type','meta_data'):
+        if (k in s.get('field_keys',[]) or (plan and k in plan['fields'] and k in EXTRA_FIELDS)) and (k not in payload or k == 'virtual') and k not in ('status','id','type','meta_data'):
             payload[k] = v
-    if 'task_fields' not in it and not plan:
-        reserved = {m['key'] for m in meta} | SEO_META | {s.get('download_meta_key')}
-        for key,value in (it.get('product_meta') or {}).items():
-            if key in s.get('profile_meta_keys',[]) and key not in reserved:
-                meta.append({'key':key,'value':value})
     if plan:
         fields = set(plan['fields'])
         payload['type'] = plan.get('product_type','simple')
@@ -627,11 +707,12 @@ def publish(id):
                                                for i,u in enumerate(urls)]
         payload.update(template_values)
         meta = [{'key':k,'value':v} for k,v in (template_meta or {}).items()]
+    if it.get('task_download_button') and it.get('download_url'):
+        link = html.escape(validate_url(it['download_url']), quote=True)
+        label = html.escape(it['task_download_button'].get('label') or 'دانلود')
+        payload['description'] = payload.get('description','') + f'<p><a class="button" href="{link}">{label}</a></p>'
     if meta: payload['meta_data'] = meta
-    if it.get('product_id'):
-        product = wp(s,'PUT',f'wc/v3/products/{it["product_id"]}',json=payload).json()
-    else:
-        product = wp(s,'POST','wc/v3/products',json=payload).json()
+    product = wp(s,'PUT',f'wc/v3/products/{it["clone_id"]}',json=payload).json()
     it['product_id'] = product['id']; it['wp_site'] = s['wp_url']
     it['preview_url'] = s['wp_url'] + '/?post_type=product&p=' + str(product['id']) + '&preview=true'
     if plan:
@@ -646,8 +727,6 @@ def publish(id):
     it['status'] = 'published'; save_item(it)
     return jsonify(it)
 
-example_context = register_examples(app, lambda: db(), settings, save_settings,
-                                    lambda *a, **kw: wp(*a, **kw), item)
 register_tasks(app, lambda: db(), item, save_item, settings, generate_content, render_webp, lambda: FILES, DATA, validate_url)
 
 if __name__ == '__main__':
