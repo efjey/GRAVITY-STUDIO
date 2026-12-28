@@ -174,13 +174,20 @@
   <div class="form-grid">
     <label>نام تسک<input name="name" required placeholder="مثلاً تصاویر دسته اول"></label>
     <label>مسیر مطلق ذخیره روی دستگاه اجرای برنامه<input name="output_dir" required dir="ltr"></label>
+    <label class="wide">نام محصول‌های بدون تصویر، هر خط یک نام<textarea name="manual_names" rows="3" placeholder="مثلاً آموزش مدل‌سازی در بلندر"></textarea></label>
+    <div class="wide" id="taskProductNames"></div>
+    <label class="check wide"><input name="site_style" type="checkbox"> هم‌سبک محصولات سایت با خواندن یک محصول مشابه</label>
     <label class="wide">پرامپت اختصاصی این دسته<textarea name="prompt" rows="4" placeholder="لحن، کلمات کلیدی و مواردی که نباید نوشته شوند…"></textarea></label>
     <label class="wide">الگوی لینک دانلود<input name="download_template" dir="ltr" placeholder="https://gravitydl.ir/downloads/{stem}.zip"><small class="subtle">جای‌گذارها &#123;stem&#125;، &#123;filename&#125; و &#123;id&#125; هستند. بدون الگو، لینک فعلی محصول استفاده می‌شود.</small></label>
     <div class="wide"><strong>فیلدهای خروجی</strong><p class="subtle">فیلدهای تیک‌خورده تولید می‌شوند. انتخاب لینک دانلود دکمه «دانلود» را نیز اضافه می‌کند.</p><div id="taskFields" class="task-fields"></div></div>
   </div>
   <div class="dialog-actions"><button class="primary" type="submit">ذخیره تسک</button><span id="taskSelected" class="subtle"></span></div>
 </form></dialog>
-<dialog id="taskPreview"><div class="dialog-head"><h2>خروجی تسک</h2><button class="icon-button" id="closeTaskPreview">×</button></div><p id="taskFolder" dir="ltr"></p><pre id="taskJson" dir="auto"></pre></dialog>
+<dialog id="taskPreview"><div class="dialog-head"><h2>خروجی تسک</h2><button class="icon-button" id="closeTaskPreview">×</button></div><p id="taskFolder" dir="ltr"></p>
+  <div class="toolbar"><a class="secondary preview-link" id="openTaskPreview" target="_blank" rel="noopener">پیش‌نمایش محصول</a>
+    <button class="secondary" id="attachTaskImage" hidden>پیوست تصویر برای انتقال به وردپرس</button>
+    <input type="file" id="taskImageInput" accept="image/*" hidden></div>
+  <pre id="taskJson" dir="auto"></pre></dialog>
 <dialog id="editor"><form id="editForm"><div class="dialog-head"><div><span class="overline">بازبینی محصول</span><h2>ویرایش پیش‌نمایش</h2></div><button type="button" class="icon-button" id="closeEditor">×</button></div>
   <div class="product-editor">
     <div class="product-main">

@@ -18,9 +18,15 @@
 </head>
 <body><main>
   <div class="bar">
+    {% if local_preview %}
+    <p>پیش‌نمایش خروجی تسک محلی · این محصول هنوز به وردپرس ارسال نشده است.
+      {% if reference.name %}<br>الگوی سایت {{ reference.name }}{% endif %}</p>
+    <a class="action secondary" href="{{ back_url }}">بازگشت به برنامه</a>
+    {% else %}
     <p>پیش‌نمایش داده‌های ذخیره‌شده در وردپرس · نمایش قالب سایت ممکن است متفاوت باشد. برای پیش‌نمایش با قالب، وارد وردپرس شوید.</p>
     <a class="action secondary" href="{{ links.wp_editor_url }}" target="_blank" rel="noopener">ویرایش در وردپرس</a>
     {% if links.site_preview_url %}<a class="action" href="{{ links.site_preview_url }}" target="_blank" rel="noopener">پیش‌نمایش سایت پس از ورود</a>{% endif %}
+    {% endif %}
   </div>
   <section class="card hero">
     <div>{% if images %}<img src="{{ images[0] }}" alt="{{ product.name }}">{% else %}<p class="muted">تصویر ذخیره نشده است.</p>{% endif %}</div>
