@@ -21,10 +21,12 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from task_workspace import BASE_FIELDS, register_tasks
 from product_cloning import (prepare_clone, candidates, clone_context, reference_context,
                              restrict_attributes, write_draft, read_product)
+from product_preview import product_links, preview_blocks, remember_draft, check_draft_version
 from product_templates import SEO_META, EXTRA_FIELDS
 from product_templates import (BASE_MAP, SEO_KEYS, make_plan, prompt_fields, build_metadata,
                                seo_values, refresh_reference, product_field_values, DETAILS_KEY,
-                               details_outline, complete_details, verify_descriptions, description_pattern)
+                               details_outline, complete_details, verify_descriptions, description_pattern,
+                               meta_map, valid_url)
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('GRAVITY_DATA_DIR', ROOT / 'data')).resolve()
@@ -345,9 +347,78 @@ def edit(id):
     it = item(id)
     allowed = {'title','description','short_description','slug','seo_title','seo_description','tags','categories','regular_price','download_url','extra','product_meta',
                'reference_product_id','template_values','video_url','download_urls','allow_incomplete_template','require_complete_template',
-               'external_url','button_text'}
+               'external_url','button_text','replace_image'}
     it.update({k:v for k,v in (request.get_json() or {}).items() if k in allowed})
     it['status'] = 'review'
+    save_item(it)
+    return jsonify(it)
+
+
+def live_product(it, s):
+    """Read the exact linked product, never the source template."""
+    product_id = int(it.get('product_id') or 0)
+    if not product_id or product_id != int(it.get('clone_id') or 0):
+        raise ValueError('این مورد پیش‌نویس متصل معتبری ندارد.')
+    if not it.get('wp_site') or it['wp_site'] != s.get('wp_url'):
+        raise ValueError('سایت متصل با سایت این پیش‌نویس یکسان نیست.')
+    return read_product(wp, s, f'wc/v3/products/{product_id}')
+
+
+@app.get('/preview/<id>')
+def saved_preview(id):
+    it = item(id); s = settings()
+    product = live_product(it, s)
+    meta = meta_map(product)
+    images = [x['src'] for x in product.get('images', []) if valid_url(x.get('src'))]
+    downloads = [{'name':x.get('name') or 'دانلود', 'file':x['file']}
+                 for x in product.get('downloads', []) if valid_url(x.get('file'))]
+    return render_template('preview.html', product=product, images=images, downloads=downloads,
+        description=preview_blocks(product.get('description')),
+        summary=preview_blocks(product.get('short_description')),
+        details=preview_blocks(meta.get(DETAILS_KEY)), meta=meta,
+        links=product_links(s['wp_url'], product))
+
+
+@app.post('/api/items/<id>/pull-draft')
+def pull_draft(id):
+    it = item(id); product = live_product(it, settings())
+    if product.get('status') != 'draft':
+        raise ValueError('محصول در وردپرس دیگر پیش‌نویس نیست.')
+    meta = meta_map(product)
+    for local, remote in [('title','name'),('description','description'),
+                          ('short_description','short_description'),('slug','slug'),
+                          ('regular_price','regular_price'),('external_url','external_url'),
+                          ('button_text','button_text')]:
+        if remote in product: it[local] = product[remote]
+    it['categories'] = [c['id'] for c in product.get('categories', []) if c.get('id')]
+    it['tags'] = [t['name'] for t in product.get('tags', []) if t.get('name')]
+    urls = [d['file'] for d in product.get('downloads', []) if d.get('file')]
+    it['download_urls'] = urls if len(urls) > 1 else []
+    it['download_url'] = urls[0] if urls else ''
+    it['seo_title'] = meta.get('rank_math_title') or meta.get('_yoast_wpseo_title') or ''
+    it['seo_description'] = meta.get('rank_math_description') or meta.get('_yoast_wpseo_metadesc') or ''
+    plan = it.get('template_plan') or {}
+    keys = set(plan.get('meta_keys') or [])
+    it['product_meta'] = {k:v for k,v in meta.items() if k in keys}
+    old_values = it.get('template_values') or {}
+    it['template_values'] = {k:meta[k] for k in old_values if k in meta}
+    for k in set(plan.get('fields') or []) & set(product):
+        if k in old_values: it['template_values'][k] = product[k]
+    for k in set(plan.get('fields') or []) & EXTRA_FIELDS:
+        if k in product: it.setdefault('extra', {})[k] = product[k]
+    if plan:
+        plan['product_type'] = product.get('type') or plan.get('product_type', 'simple')
+        for k in ('virtual','downloadable'):
+            if k in product: plan.setdefault('flags', {})[k] = product[k]
+        for k in list(plan.get('defaults') or {}):
+            if k in product: plan['defaults'][k] = product[k]
+    it['replace_image'] = False
+    if valid_url(meta.get('product_video_url')): it['video_url'] = meta['product_video_url']
+    it.update(product_links(settings()['wp_url'], product))
+    it['preview_url'] = it['site_preview_url']
+    remember_draft(it, product)
+    it['remote_status'] = 'draft'; it['status'] = 'published'
+    it.pop('verification_issues', None)
     save_item(it)
     return jsonify(it)
 
@@ -557,8 +628,10 @@ def sync_generated_draft(s,it):
     if copy_id == int((it.get('clone_reference') or {}).get('id') or 0):
         raise ValueError('شناسه نسخه تکثیرشده معتبر نیست.')
     path = f'wc/v3/products/{copy_id}'
-    if read_product(wp,s,path).get('status') != 'draft':
+    current = read_product(wp,s,path)
+    if current.get('status') != 'draft':
         raise ValueError('نسخه تکثیرشده دیگر پیش‌نویس نیست.')
+    check_draft_version(it, current)
     values = {**(it.get('product_meta') or {}), **(it.get('template_values') or {})}
     meta, _ = build_metadata(plan,it.get('template_reference') or {},{},
         {**it,'template_values':values,'download_meta_key':s.get('download_meta_key')},
@@ -571,9 +644,10 @@ def sync_generated_draft(s,it):
     if 'tags' in plan['fields']: payload['tags'] = product_tags(s,it.get('tags'))
     if 'attributes' in (it.get('extra') or {}): payload['attributes'] = it['extra']['attributes']
     if meta: payload['meta_data'] = [{'key':k,'value':v} for k,v in meta.items()]
-    if s.get('wp_user') and s.get('wp_password'):
+    if it.get('replace_image') and s.get('wp_user') and s.get('wp_password'):
         payload['images'] = [{'id':product_media(s,it)}]
     stored = write_draft(wp,s,path,payload)
+    remember_draft(it, stored)
     issues = verify_descriptions(payload,stored)
     if issues:
         it['verification_issues'] = issues; save_item(it)
@@ -662,6 +736,13 @@ def transfer(id):
 @app.post('/api/items/<id>/publish')
 def publish(id):
     s = settings(); it = item(id)
+    if it.get('product_id') and not it.get('clone_id'):
+        if it.get('wp_site') and it['wp_site'] != s.get('wp_url'):
+            raise ValueError('این محصول به سایت دیگری متصل است.')
+        existing = read_product(wp,s,f'wc/v3/products/{int(it["product_id"])}')
+        if existing.get('status') != 'draft':
+            raise ValueError('محصول در وردپرس پیش‌نویس نیست و تغییر نکرد.')
+        raise ValueError('این پیش‌نویس به نسخه تکثیرشده متصل نیست. برای تکثیر تازه تصویر را دوباره وارد کنید.')
     plan = it.get('template_plan')
     if not it.get('clone_ready') or not it.get('clone_id'):
         it = prepare_clone(s, it, wp, save_item, claim_clone, product_media)
@@ -713,6 +794,7 @@ def publish(id):
             if existing.get('status') == 'trash':
                 raise ValueError('نسخه تکثیرشده در زباله‌دان است. برای بازیابی، در صف محصولات اقدام کنید.')
             raise ValueError('محصول در وردپرس دیگر پیش‌نویس نیست. وضعیت آن را در وردپرس بررسی کنید.')
+        check_draft_version(it, existing)
     for field in s.get('wp_schema', []):
         key = field['key']
         if plan and key not in plan['fields']: continue
@@ -723,13 +805,15 @@ def publish(id):
             'images','downloadable','downloads','status','type','meta_data'):
             if (it.get('extra') or {}).get(key) in (None, '', [], {}):
                 raise ValueError(f'فیلد ضروری {key} را در پیش‌نمایش تکمیل کنید.')
-    if not plan or 'images' in plan['fields']:
+    send_image = bool(it.get('replace_image')) and (not plan or 'images' in plan['fields'])
+    if send_image:
         product_media(s,it)
     tag_ids = product_tags(s,it.get('tags')) if ('task_fields' not in it or 'tags' in it['task_fields']) and 'tags' in plan['fields'] else []
     payload = {'name':it['title'],'type':'simple','status':'draft','description':it.get('description',''),
                'short_description':it.get('short_description',''),'slug':it.get('slug',''),
-               'images':[{'id':it['media_id']}], 'categories':[{'id':int(x)} for x in it.get('categories',[])],
+               'categories':[{'id':int(x)} for x in it.get('categories',[])],
                'tags':tag_ids, 'regular_price':str(it.get('regular_price') or '')}
+    if send_image: payload['images'] = [{'id':it['media_id']}]
     if 'task_fields' in it:
         selected = set(it['task_fields'])
         for key in ('description','short_description','slug','categories','tags','regular_price'):
@@ -761,7 +845,10 @@ def publish(id):
     if meta: payload['meta_data'] = meta
     product = write_draft(wp,s,f'wc/v3/products/{it["clone_id"]}',payload)
     it['product_id'] = product['id']; it['wp_site'] = s['wp_url']
-    it['preview_url'] = s['wp_url'] + '/?post_type=product&p=' + str(product['id']) + '&preview=true'
+    it.update(product_links(s['wp_url'], product))
+    it['preview_url'] = it['site_preview_url']
+    remember_draft(it, product)
+    it['replace_image'] = False
     if plan:
         # Save the ID before checking so a retry updates this draft.
         save_item(it)

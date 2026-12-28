@@ -3,6 +3,7 @@ import re
 import html
 from collections import Counter
 from copy import deepcopy
+from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
@@ -376,15 +377,20 @@ def verify_descriptions(payload, product):
     """Check the persisted descriptions and the fields sent to WooCommerce."""
     def plain(value):
         return ' '.join(html.unescape(re.sub(r'<[^>]*>',' ',str(value or ''))).split())
+    def links(value):
+        return [html.unescape(x) for x in re.findall(
+            r"""<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["']""", str(value or ''), re.I)]
     issues = []
     expected = plain(payload.get('description'))
     actual = plain(product.get('description'))
-    if expected and (not actual or expected[:120] not in actual or len(actual) < len(expected)*.85):
+    if expected and expected != actual:
+        issues.append('description')
+    if 'description' in payload and links(payload['description']) != links(product.get('description')):
         issues.append('description')
     expected = plain(next((m.get('value') for m in payload.get('meta_data',[])
                            if m.get('key') == DETAILS_KEY),''))
     actual = plain(meta_map(product).get(DETAILS_KEY))
-    if expected and (not actual or expected[:120] not in actual or len(actual) < len(expected)*.85):
+    if expected and expected != actual:
         issues.append(DETAILS_KEY)
     actual_meta = meta_map(product)
     for entry in payload.get('meta_data',[]):
@@ -408,6 +414,23 @@ def verify_descriptions(payload, product):
         expected = [str(x.get('id')) for x in payload['images'] if isinstance(x,dict)]
         actual = [str(x.get('id')) for x in product.get('images',[]) if isinstance(x,dict)]
         if expected != actual: issues.append('images')
+    for key in ('status','type','virtual','downloadable'):
+        if key in payload and payload[key] != product.get(key):
+            issues.append(key)
+    if 'downloads' in payload:
+        expected = [str(d.get('file') or '') for d in payload['downloads'] if isinstance(d,dict)]
+        actual = [str(d.get('file') or '') for d in product.get('downloads',[]) if isinstance(d,dict)]
+        if expected != actual: issues.append('downloads')
+    if 'regular_price' in payload:
+        expected, actual = str(payload['regular_price'] or ''), str(product.get('regular_price') or '')
+        try:
+            same = Decimal(expected) == Decimal(actual) if expected and actual else expected == actual
+        except InvalidOperation:
+            same = expected == actual
+        if not same: issues.append('regular_price')
+    for key in ('description','short_description'):
+        if key in payload and not plain(payload[key]) and plain(product.get(key)):
+            issues.append(key)
     return list(dict.fromkeys(issues))
 
 

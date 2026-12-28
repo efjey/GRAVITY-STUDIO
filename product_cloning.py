@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from product_templates import (template_snapshot, companion, safe_static_key, usable_meta, filled)
+from product_preview import product_links
 
 
 def read_product(wp, s, path):
@@ -213,6 +214,7 @@ def prepare_clone(s, it, wp, save_item, claim_clone, media, source_id=None):
     if stored.get('status') != 'draft' or stored.get('description') or stored.get('short_description') or image_ids != [media_id] or remaining:
         raise ValueError(f'پاک‌سازی نسخه {copy_id} تأیید نشد. فیلدهای باقی‌مانده: '+', '.join(remaining))
     it.update(clone_ready=True,clone_state='ready',status='review')
-    it['preview_url'] = s['wp_url'] + '/?post_type=product&p=' + str(copy_id) + '&preview=true'
+    it.update(product_links(s['wp_url'], stored))
+    it['preview_url'] = it['site_preview_url']
     save_item(it)
     return it
